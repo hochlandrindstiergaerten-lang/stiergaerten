@@ -18,7 +18,10 @@ const HOF = {
   abholort: 'bei uns am Hof, Autenweiler 2, 88697 Bermatingen-Autenweiler',
   zahlung: 'Bezahlt wird bei Abholung.',
   bank: { inhaber: '', iban: '', bic: '' },          // optional – leer lassen, dann erscheint keine Bankverbindung
-  steuerhinweis: 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.',   // ← mit Steuerberater abstimmen!
+  steuernummer: '',                                  // Steuernummer vom Finanzamt – Pflicht auf Rechnungen über 250 € brutto
+  // Umsatzsteuer nach Durchschnittssätzen (§ 24 UStG). Preise in der Tabelle sind BRUTTO.
+  ust: { standard: 7.8, schnaps: 19 },               // Prozent; "schnaps" gilt für Kategorie "schnaps" im Blatt Angebote
+  steuerhinweis: 'Umsatzsteuer nach Durchschnittssätzen gemäß § 24 UStG.',
   rechnungsPraefix: 'RE',
   ordner: 'Stiergärten Rechnungen',                  // Ordner in Google Drive für die PDF-Rechnungen
   logoUrl: 'https://hochlandrindstiergaerten-lang.github.io/stiergaerten/logo.png',
@@ -134,10 +137,18 @@ function berechne(nr) {
     const anzahl = zahl(v.anzahl), kg = zahl(v.gewicht_tatsaechlich_kg), proKg = je.toLowerCase() === 'kg';
     if (proKg && !kg) fehlend.push(`${v.artikel} (Zeile ${x.r})`);
     const betrag = Math.round((proKg ? kg * preis : anzahl * preis) * 100) / 100;
-    return { r: x.r, artikel: String(v.artikel), gruppe: String(v.gruppe), anzahl, kg, preis, je, proKg, betrag };
+    const kat = String(a.kategorie || '').toLowerCase();
+    const ust = kat === 'schnaps' ? HOF.ust.schnaps : HOF.ust.standard;
+    return { r: x.r, artikel: String(v.artikel), gruppe: String(v.gruppe), anzahl, kg, preis, je, proKg, betrag, ust };
   });
   const v0 = pos[0].v;
-  return { nr, zeilen, fehlend, summe: zeilen.reduce((s, z) => s + z.betrag, 0), renr: String(v0.rechnung_nr || ''),
+  const steuern = {};
+  zeilen.forEach(z => { steuern[z.ust] = (steuern[z.ust] || 0) + z.betrag; });
+  const saetze = Object.keys(steuern).map(Number).sort((a, b) => a - b).map(satz => {
+    const brutto = Math.round(steuern[satz] * 100) / 100, netto = Math.round(brutto / (1 + satz / 100) * 100) / 100;
+    return { satz, brutto, netto, steuer: Math.round((brutto - netto) * 100) / 100 };
+  });
+  return { nr, zeilen, fehlend, saetze, summe: zeilen.reduce((s, z) => s + z.betrag, 0), renr: String(v0.rechnung_nr || ''),
     kunde: { name: String(v0.name), email: String(v0.email), telefon: String(v0.telefon || '') }, B };
 }
 
@@ -179,21 +190,23 @@ function rechnungHtml(r, renr, datum, abholung) {
   const bank = HOF.bank.iban ? `<p>Bankverbindung: ${e(HOF.bank.inhaber)} · IBAN ${e(HOF.bank.iban)}${HOF.bank.bic ? ' · BIC ' + e(HOF.bank.bic) : ''}<br>Verwendungszweck: ${e(renr)}</p>` : '';
   const rows = r.zeilen.map(z => `<tr><td>${e(z.artikel)}<br><span style="color:#5b6a5f;font-size:11px">${e(z.gruppe)}</span></td>
     <td class="n">${z.anzahl}</td><td class="n">${z.proKg ? kgFmt(z.kg) : '–'}</td>
-    <td class="n">${eur(z.preis)} / ${e(z.je)}</td><td class="n">${eur(z.betrag)}</td></tr>`).join('');
+    <td class="n">${eur(z.preis)} / ${e(z.je)}</td><td class="n">${pct(z.ust)}</td><td class="n">${eur(z.betrag)}</td></tr>`).join('');
+  const steuerZeilen = r.saetze.map(s => `<tr class="st"><td colspan="5">Nettobetrag ${pct(s.satz)}</td><td class="n">${eur(s.netto)}</td></tr>
+    <tr class="st"><td colspan="5">Umsatzsteuer ${pct(s.satz)} (Durchschnittssatz § 24 UStG)</td><td class="n">${eur(s.steuer)}</td></tr>`).join('');
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
     body{font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#1b2a21;margin:36px}
     h1{font-family:Georgia,serif;font-size:26px;margin:24px 0 4px} table{width:100%;border-collapse:collapse;margin:18px 0}
     th{text-align:left;border-bottom:2px solid #1f3a2b;padding:6px 4px;font-size:12px} td{border-bottom:1px solid #ddd;padding:7px 4px;vertical-align:top}
     .n{text-align:right;white-space:nowrap} .sum td{border-top:2px solid #1f3a2b;border-bottom:0;font-weight:bold;font-size:15px}
-    .box{background:#f6efdc;padding:12px 14px;border-radius:6px} .klein{font-size:11px;color:#5b6a5f}
+    .st td{border-bottom:0;padding:3px 4px;font-size:12px;color:#3b4a40} .box{background:#f6efdc;padding:12px 14px;border-radius:6px} .klein{font-size:11px;color:#5b6a5f}
   </style></head><body>
     <table style="margin:0"><tr><td style="border:0">${logo}</td><td style="border:0;text-align:right;font-size:12px">
-      <b>${e(HOF.name)}</b><br>${e(HOF.inhaber)}<br>${HOF.adresse.map(e).join('<br>')}<br>${e(HOF.email)}</td></tr></table>
+      <b>${e(HOF.name)}</b><br>${e(HOF.inhaber)}<br>${HOF.adresse.map(e).join('<br>')}<br>${e(HOF.email)}${HOF.steuernummer ? '<br>Steuernummer: ' + e(HOF.steuernummer) : ''}</td></tr></table>
     <p style="margin-top:24px">${e(r.kunde.name)}<br><span class="klein">${e(r.kunde.email)}</span></p>
     <h1>Rechnung</h1>
     <p>Rechnungsnummer: <b>${e(renr)}</b> · Rechnungsdatum: ${d} · Bestellung: ${e(r.nr)}<br>Leistungsdatum: ${d}</p>
-    <table><tr><th>Artikel</th><th class="n">Anzahl</th><th class="n">Gewicht</th><th class="n">Preis</th><th class="n">Betrag</th></tr>
-      ${rows}<tr class="sum"><td colspan="4">Gesamtbetrag</td><td class="n">${eur(r.summe)}</td></tr></table>
+    <table><tr><th>Artikel</th><th class="n">Anzahl</th><th class="n">Gewicht</th><th class="n">Preis (brutto)</th><th class="n">USt</th><th class="n">Betrag</th></tr>
+      ${rows}${steuerZeilen}<tr class="sum"><td colspan="5">Gesamtbetrag (brutto)</td><td class="n">${eur(r.summe)}</td></tr></table>
     <p class="klein">${e(HOF.steuerhinweis)}</p>
     <div class="box"><b>Abholung:</b> ${e(abholung)}<br>${e(HOF.abholort)}<br><br>${e(HOF.zahlung)}</div>
     ${bank}
@@ -204,7 +217,7 @@ function rechnungHtml(r, renr, datum, abholung) {
 function mailText(r, abholung) {
   return `Hallo ${r.kunde.name},\n\neure Bestellung ${r.nr} ist fertig und kann abgeholt werden!\n\n` +
     r.zeilen.map(z => `• ${z.anzahl} × ${z.artikel}${z.proKg ? ` – ${kgFmt(z.kg)}` : ''} – ${eur(z.betrag)}`).join('\n') +
-    `\n\nGesamt: ${eur(r.summe)}\n\nAbholung: ${abholung}\n${HOF.abholort}\n\n${HOF.zahlung}\n\nDie Rechnung ${r.renr} hängt als PDF an.\n\nViele Grüße\n${HOF.inhaber}\n${HOF.name}`;
+    `\n\nGesamt: ${eur(r.summe)} (inkl. Umsatzsteuer nach § 24 UStG)\n\nAbholung: ${abholung}\n${HOF.abholort}\n\n${HOF.zahlung}\n\nDie Rechnung ${r.renr} hängt als PDF an.\n\nViele Grüße\n${HOF.inhaber}\n${HOF.name}`;
 }
 
 function mailHtml(r, abholung) {
@@ -213,7 +226,7 @@ function mailHtml(r, abholung) {
     <p>Hallo ${e(r.kunde.name)},</p><p><b>eure Bestellung ${e(r.nr)} ist fertig und kann abgeholt werden!</b></p>
     <table style="border-collapse:collapse;width:100%">${r.zeilen.map(z => `<tr><td style="padding:4px 0;border-bottom:1px solid #eee">${z.anzahl} × ${e(z.artikel)}${z.proKg ? ` <span style="color:#5b6a5f">(${kgFmt(z.kg)})</span>` : ''}</td>
       <td style="text-align:right;white-space:nowrap;border-bottom:1px solid #eee">${eur(z.betrag)}</td></tr>`).join('')}
-      <tr><td style="padding:6px 0"><b>Gesamt</b></td><td style="text-align:right"><b>${eur(r.summe)}</b></td></tr></table>
+      <tr><td style="padding:6px 0"><b>Gesamt</b> <span style="color:#5b6a5f;font-size:13px">inkl. USt.</span></td><td style="text-align:right"><b>${eur(r.summe)}</b></td></tr></table>
     <p style="background:#f6efdc;padding:12px;border-radius:6px"><b>Abholung:</b> ${e(abholung)}<br>${e(HOF.abholort)}<br><br>${e(HOF.zahlung)}</p>
     <p>Die Rechnung ${e(r.renr)} hängt als PDF an.</p><p>Viele Grüße<br>${e(HOF.inhaber)}<br>${e(HOF.name)}</p></div>`;
 }
@@ -339,6 +352,7 @@ function bestellungen() {
 function istStorniert(v) { return String(v.status || '').toLowerCase() === 'storniert'; }
 function zahl(v) { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/\s|€|kg/gi, '').replace(',', '.')); return isNaN(n) ? 0 : n; }
 function eur(n) { return n.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' €'; }
+function pct(n) { return String(n).replace('.', ',') + ' %'; }
 function kgFmt(n) { return n.toFixed(3).replace('.', ',') + ' kg'; }
 function esc(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function txt(v) { return v instanceof Date ? Utilities.formatDate(v, 'Europe/Berlin', 'dd.MM.yyyy') : String(v ?? '').trim(); }
