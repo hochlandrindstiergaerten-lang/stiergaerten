@@ -1,19 +1,27 @@
 /**
- * Hof Stiergärten – Vorbestellung
- * Google Apps Script als kostenloses "Backend" für die Webseite.
+ * Hof Stiergärten – Vorbestellung, Rechnung & Abholbenachrichtigung
+ * Google Apps Script, gebunden an die Google-Tabelle.
  *
- * Einrichtung (einmalig):
- *  1. Neue Google-Tabelle anlegen → Erweiterungen → Apps Script → diesen Code einfügen, speichern.
- *  2. Oben die Funktion "setup" auswählen → Ausführen → Berechtigungen erlauben.
- *     Legt die Blätter "Angebote" und "Bestellungen" mit Spalten und Beispieldaten an.
- *  3. Bereitstellen → Neue Bereitstellung → Typ "Web-App"
- *     Ausführen als: Ich   ·   Zugriff: Jeder   → Bereitstellen
- *  4. Die Web-App-URL (endet auf /exec) in der index.html bei CONFIG.apiUrl eintragen.
- *  Nach Code-Änderungen: Bereitstellen → Bereitstellungen verwalten → Bearbeiten → Version "Neu".
+ * Einrichtung / nach jedem Update dieses Codes:
+ *  1. Code komplett ersetzen, speichern.
+ *  2. Oben "setup" auswählen → ▶ Ausführen (legt fehlende Blätter/Spalten an, löscht nichts).
+ *  3. Bereitstellen → Bereitstellungen verwalten → Stift → Version "Neue Version" → Bereitstellen.
+ *     (Erstes Mal: Neue Bereitstellung → Web-App, Ausführen als: Ich, Zugriff: Jeder)
+ *  4. Tabelle neu laden → oben erscheint das Menü "Stiergärten".
  */
 
 const HOF = {
   name: 'Hof Stiergärten',
+  inhaber: 'Lukas Maurer und Laura Bucher',
+  adresse: ['Autenweiler 2', '88697 Bermatingen-Autenweiler'],
+  email: 'hochlandrind.stiergaerten@gmail.com',
+  abholort: 'bei uns am Hof, Autenweiler 2, 88697 Bermatingen-Autenweiler',
+  zahlung: 'Bezahlt wird bei Abholung.',
+  bank: { inhaber: '', iban: '', bic: '' },          // optional – leer lassen, dann erscheint keine Bankverbindung
+  steuerhinweis: 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.',   // ← mit Steuerberater abstimmen!
+  rechnungsPraefix: 'RE',
+  ordner: 'Stiergärten Rechnungen',                  // Ordner in Google Drive für die PDF-Rechnungen
+  logoUrl: 'https://hochlandrindstiergaerten-lang.github.io/stiergaerten/logo.png',
   antwortAn: '',        // Antwortadresse für Kundenmails, leer = euer Google-Konto
   benachrichtigen: ''   // wer bei neuen Reservierungen eine Mail bekommt, leer = euer Google-Konto
 };
@@ -23,10 +31,13 @@ const BLATT_BESTELLUNGEN = 'Bestellungen';
 const SPALTEN_ANGEBOTE = ['id','kategorie','gruppe','gruppe_info','schlachtung','abholung','artikel','einheit',
   'gewicht_kg','preis','preis_je','anzahl_gesamt','manuell_vergeben','aktiv'];
 const SPALTEN_BESTELLUNGEN = ['zeitpunkt','bestellnr','artikel_id','artikel','gruppe','anzahl','preis_ca',
-  'name','email','telefon','nachricht','status'];
+  'name','email','telefon','nachricht','status',
+  'einzelpreis','preis_je','gewicht_tatsaechlich_kg','betrag','rechnung_nr','rechnung_am'];
+const STATUS = ['neu', 'bestätigt', 'abholbereit', 'abgeholt', 'storniert'];
 
-/* ---------- 1. EINMALIG AUSFÜHREN: oben "setup" auswählen → ▶ Ausführen ---------- */
+/* ======================= 1. EINMALIG: setup ======================= */
 function setup() {
+  const ss = SpreadsheetApp.getActive();
   const a = blatt(BLATT_ANGEBOTE), b = blatt(BLATT_BESTELLUNGEN);
   if (a.getLastRow() <= 1) {
     a.clear();
@@ -45,22 +56,195 @@ function setup() {
     ].forEach(r => a.appendRow(r));
     a.getRange('A:A').setNumberFormat('@'); a.getRange('E:F').setNumberFormat('@');
   }
-  if (b.getLastRow() === 0) b.appendRow(SPALTEN_BESTELLUNGEN);
-  const leer = SpreadsheetApp.getActive().getSheets().find(x => /^(Tabellenblatt1|Sheet1)$/.test(x.getName()) && x.getLastRow() === 0);
-  if (leer) SpreadsheetApp.getActive().deleteSheet(leer);
-  SpreadsheetApp.getActive().setActiveSheet(a);
+  // fehlende Spalten in "Bestellungen" hinten ergänzen (bestehende Daten bleiben unberührt)
+  const vorhanden = b.getLastRow() ? b.getRange(1, 1, 1, b.getLastColumn()).getValues()[0].map(x => String(x).trim().toLowerCase()) : [];
+  SPALTEN_BESTELLUNGEN.filter(s => !vorhanden.includes(s)).forEach(s => b.getRange(1, vorhanden.push(s)).setValue(s));
+
+  const leer = ss.getSheets().find(x => /^(Tabellenblatt1|Sheet1)$/.test(x.getName()) && x.getLastRow() === 0);
+  if (leer) ss.deleteSheet(leer);
   [a, b].forEach(s => { s.setFrozenRows(1); s.getRange(1, 1, 1, s.getLastColumn()).setFontWeight('bold').setBackground('#e9c77b'); });
-  b.getRange('L2:L').setDataValidation(SpreadsheetApp.newDataValidation()
-    .requireValueInList(['neu', 'bestätigt', 'abgeholt', 'storniert'], true).build());
-  b.getRange('G2:G').setNumberFormat('#,##0.00 €');
+
+  const h = kopf(b);
+  const spalte = n => b.getRange(2, h[n] + 1, Math.max(1, b.getMaxRows() - 1), 1);
+  spalte('status').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(STATUS, true).build());
+  spalte('preis_ca').setNumberFormat('#,##0.00 €');
+  spalte('einzelpreis').setNumberFormat('#,##0.00 €');
+  spalte('betrag').setNumberFormat('#,##0.00 €');
+  spalte('gewicht_tatsaechlich_kg').setNumberFormat('0.000');
+  spalte('rechnung_am').setNumberFormat('dd.MM.yyyy');
+  b.getRange(1, h.gewicht_tatsaechlich_kg + 1).setBackground('#c8e6c9').setNote('Hier das tatsächliche Gesamtgewicht dieser Position in kg eintragen (z. B. 2,315). Bei Schnaps leer lassen.');
+  ss.setActiveSheet(b);
 }
 
-/* ---------- Webseite lädt Angebote ---------- */
+/* ======================= Menü in der Tabelle ======================= */
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Stiergärten')
+    .addItem('Rechnungsvorschau (markierte Bestellung)', 'vorschauMarkiert')
+    .addItem('Rechnung + Abholung senden (markierte Bestellung)…', 'rechnungMarkiert')
+    .addItem('Alle fertig gewogenen Bestellungen abrechnen…', 'rechnungAlle')
+    .addSeparator()
+    .addItem('Tabelle einrichten / aktualisieren', 'setup')
+    .addToUi();
+}
+
+function vorschauMarkiert() {
+  const nr = markierteNr(); if (!nr) return;
+  const r = berechne(nr);
+  const html = rechnungHtml(r, 'VORSCHAU', new Date(), '(Abholtermin wird beim Senden abgefragt)');
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(820).setHeight(900), `Vorschau ${nr}`);
+}
+
+function rechnungMarkiert() {
+  const ui = SpreadsheetApp.getUi();
+  const nr = markierteNr(); if (!nr) return;
+  const r = berechne(nr);
+  if (r.fehlend.length) return ui.alert('Es fehlen noch Gewichte', 'Bitte zuerst das tatsächliche Gewicht eintragen für:\n\n• ' + r.fehlend.join('\n• '), ui.ButtonSet.OK);
+  if (r.renr && ui.alert('Schon verschickt', `Für ${nr} wurde bereits Rechnung ${r.renr} verschickt. Nochmal senden (gleiche Nummer)?`, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+  const abholung = frageAbholung(); if (abholung === null) return;
+  sende(r, abholung);
+  ui.alert('Verschickt', `Rechnung ${r.renr} und Abholbenachrichtigung gingen an ${r.kunde.email}.\nPDF liegt im Drive-Ordner „${HOF.ordner}“.`, ui.ButtonSet.OK);
+}
+
+function rechnungAlle() {
+  const ui = SpreadsheetApp.getUi();
+  const nrs = [...new Set(bestellungen().rows.filter(x => x.v.bestellnr && !x.v.rechnung_nr && !istStorniert(x.v)).map(x => String(x.v.bestellnr)))];
+  const fertig = [], offen = [];
+  nrs.forEach(nr => { const r = berechne(nr); (r.fehlend.length ? offen : fertig).push(r); });
+  if (!fertig.length) return ui.alert('Nichts zu tun', offen.length ? `Bei ${offen.length} Bestellung(en) fehlen noch Gewichte.` : 'Keine offenen Bestellungen.', ui.ButtonSet.OK);
+  const liste = fertig.map(r => `• ${r.nr} – ${r.kunde.name} – ${eur(r.summe)}`).join('\n');
+  if (ui.alert('Rechnungen senden?', `${fertig.length} Bestellung(en) sind vollständig gewogen:\n\n${liste}` +
+      (offen.length ? `\n\nÜbersprungen (Gewicht fehlt): ${offen.map(r => r.nr).join(', ')}` : ''), ui.ButtonSet.OK_CANCEL) !== ui.Button.OK) return;
+  const abholung = frageAbholung(); if (abholung === null) return;
+  const fehler = [];
+  fertig.forEach(r => { try { sende(r, abholung); } catch (e) { fehler.push(`${r.nr}: ${e.message}`); } });
+  ui.alert('Fertig', `${fertig.length - fehler.length} Rechnung(en) verschickt.` + (fehler.length ? '\n\nFehler:\n' + fehler.join('\n') : ''), ui.ButtonSet.OK);
+}
+
+/* ======================= Rechnung berechnen & senden ======================= */
+function berechne(nr) {
+  const B = bestellungen();
+  const preise = Object.fromEntries(werte(BLATT_ANGEBOTE).map(a => [String(a.id), a]));
+  const pos = B.rows.filter(x => String(x.v.bestellnr) === nr && !istStorniert(x.v));
+  if (!pos.length) throw new Error('Bestellung ' + nr + ' nicht gefunden.');
+  const fehlend = [];
+  const zeilen = pos.map(x => {
+    const v = x.v, a = preise[String(v.artikel_id)] || {};
+    const preis = zahl(v.einzelpreis) || zahl(a.preis);
+    const je = String(v.preis_je || a.preis_je || 'Stück');
+    const anzahl = zahl(v.anzahl), kg = zahl(v.gewicht_tatsaechlich_kg), proKg = je.toLowerCase() === 'kg';
+    if (proKg && !kg) fehlend.push(`${v.artikel} (Zeile ${x.r})`);
+    const betrag = Math.round((proKg ? kg * preis : anzahl * preis) * 100) / 100;
+    return { r: x.r, artikel: String(v.artikel), gruppe: String(v.gruppe), anzahl, kg, preis, je, proKg, betrag };
+  });
+  const v0 = pos[0].v;
+  return { nr, zeilen, fehlend, summe: zeilen.reduce((s, z) => s + z.betrag, 0), renr: String(v0.rechnung_nr || ''),
+    kunde: { name: String(v0.name), email: String(v0.email), telefon: String(v0.telefon || '') }, B };
+}
+
+function sende(r, abholung) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    if (!r.renr) r.renr = naechsteRechnungsnr();
+    const heute = new Date();
+    const html = rechnungHtml(r, r.renr, heute, abholung);
+    const pdf = Utilities.newBlob(html, 'text/html', r.renr + '.html').getAs('application/pdf').setName(`Rechnung ${r.renr}.pdf`);
+    ordner().createFile(pdf);
+    const opts = { name: HOF.name, htmlBody: mailHtml(r, abholung), attachments: [pdf] };
+    if (HOF.antwortAn) opts.replyTo = HOF.antwortAn;
+    MailApp.sendEmail(r.kunde.email, `Eure Bestellung ist abholbereit – Rechnung ${r.renr}`, mailText(r, abholung), opts);
+    const sh = r.B.sh, h = r.B.h;
+    r.zeilen.forEach(z => {
+      sh.getRange(z.r, h.betrag + 1).setValue(z.betrag);
+      sh.getRange(z.r, h.einzelpreis + 1).setValue(z.preis);
+      sh.getRange(z.r, h.preis_je + 1).setValue(z.je);
+      sh.getRange(z.r, h.rechnung_nr + 1).setValue(r.renr);
+      sh.getRange(z.r, h.rechnung_am + 1).setValue(heute);
+      sh.getRange(z.r, h.status + 1).setValue('abholbereit');
+    });
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
+}
+
+function naechsteRechnungsnr() {
+  const p = PropertiesService.getScriptProperties(), jahr = new Date().getFullYear();
+  const key = 'rechnung_' + jahr, n = Number(p.getProperty(key) || 0) + 1;
+  p.setProperty(key, String(n));
+  return `${HOF.rechnungsPraefix}-${jahr}-${String(n).padStart(3, '0')}`;
+}
+
+function rechnungHtml(r, renr, datum, abholung) {
+  const e = esc, d = Utilities.formatDate(datum, 'Europe/Berlin', 'dd.MM.yyyy');
+  let logo = '';
+  try { logo = `<img src="data:image/png;base64,${Utilities.base64Encode(UrlFetchApp.fetch(HOF.logoUrl).getBlob().getBytes())}" style="width:110px;height:110px">`; } catch (err) {}
+  const bank = HOF.bank.iban ? `<p>Bankverbindung: ${e(HOF.bank.inhaber)} · IBAN ${e(HOF.bank.iban)}${HOF.bank.bic ? ' · BIC ' + e(HOF.bank.bic) : ''}<br>Verwendungszweck: ${e(renr)}</p>` : '';
+  const rows = r.zeilen.map(z => `<tr><td>${e(z.artikel)}<br><span style="color:#5b6a5f;font-size:11px">${e(z.gruppe)}</span></td>
+    <td class="n">${z.anzahl}</td><td class="n">${z.proKg ? kgFmt(z.kg) : '–'}</td>
+    <td class="n">${eur(z.preis)} / ${e(z.je)}</td><td class="n">${eur(z.betrag)}</td></tr>`).join('');
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+    body{font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#1b2a21;margin:36px}
+    h1{font-family:Georgia,serif;font-size:26px;margin:24px 0 4px} table{width:100%;border-collapse:collapse;margin:18px 0}
+    th{text-align:left;border-bottom:2px solid #1f3a2b;padding:6px 4px;font-size:12px} td{border-bottom:1px solid #ddd;padding:7px 4px;vertical-align:top}
+    .n{text-align:right;white-space:nowrap} .sum td{border-top:2px solid #1f3a2b;border-bottom:0;font-weight:bold;font-size:15px}
+    .box{background:#f6efdc;padding:12px 14px;border-radius:6px} .klein{font-size:11px;color:#5b6a5f}
+  </style></head><body>
+    <table style="margin:0"><tr><td style="border:0">${logo}</td><td style="border:0;text-align:right;font-size:12px">
+      <b>${e(HOF.name)}</b><br>${e(HOF.inhaber)}<br>${HOF.adresse.map(e).join('<br>')}<br>${e(HOF.email)}</td></tr></table>
+    <p style="margin-top:24px">${e(r.kunde.name)}<br><span class="klein">${e(r.kunde.email)}</span></p>
+    <h1>Rechnung</h1>
+    <p>Rechnungsnummer: <b>${e(renr)}</b> · Rechnungsdatum: ${d} · Bestellung: ${e(r.nr)}<br>Leistungsdatum: ${d}</p>
+    <table><tr><th>Artikel</th><th class="n">Anzahl</th><th class="n">Gewicht</th><th class="n">Preis</th><th class="n">Betrag</th></tr>
+      ${rows}<tr class="sum"><td colspan="4">Gesamtbetrag</td><td class="n">${eur(r.summe)}</td></tr></table>
+    <p class="klein">${e(HOF.steuerhinweis)}</p>
+    <div class="box"><b>Abholung:</b> ${e(abholung)}<br>${e(HOF.abholort)}<br><br>${e(HOF.zahlung)}</div>
+    ${bank}
+    <p>Vielen Dank für euren Einkauf!<br>${e(HOF.inhaber)}</p>
+  </body></html>`;
+}
+
+function mailText(r, abholung) {
+  return `Hallo ${r.kunde.name},\n\neure Bestellung ${r.nr} ist fertig und kann abgeholt werden!\n\n` +
+    r.zeilen.map(z => `• ${z.anzahl} × ${z.artikel}${z.proKg ? ` – ${kgFmt(z.kg)}` : ''} – ${eur(z.betrag)}`).join('\n') +
+    `\n\nGesamt: ${eur(r.summe)}\n\nAbholung: ${abholung}\n${HOF.abholort}\n\n${HOF.zahlung}\n\nDie Rechnung ${r.renr} hängt als PDF an.\n\nViele Grüße\n${HOF.inhaber}\n${HOF.name}`;
+}
+
+function mailHtml(r, abholung) {
+  const e = esc;
+  return `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1b2a21;max-width:560px">
+    <p>Hallo ${e(r.kunde.name)},</p><p><b>eure Bestellung ${e(r.nr)} ist fertig und kann abgeholt werden!</b></p>
+    <table style="border-collapse:collapse;width:100%">${r.zeilen.map(z => `<tr><td style="padding:4px 0;border-bottom:1px solid #eee">${z.anzahl} × ${e(z.artikel)}${z.proKg ? ` <span style="color:#5b6a5f">(${kgFmt(z.kg)})</span>` : ''}</td>
+      <td style="text-align:right;white-space:nowrap;border-bottom:1px solid #eee">${eur(z.betrag)}</td></tr>`).join('')}
+      <tr><td style="padding:6px 0"><b>Gesamt</b></td><td style="text-align:right"><b>${eur(r.summe)}</b></td></tr></table>
+    <p style="background:#f6efdc;padding:12px;border-radius:6px"><b>Abholung:</b> ${e(abholung)}<br>${e(HOF.abholort)}<br><br>${e(HOF.zahlung)}</p>
+    <p>Die Rechnung ${e(r.renr)} hängt als PDF an.</p><p>Viele Grüße<br>${e(HOF.inhaber)}<br>${e(HOF.name)}</p></div>`;
+}
+
+function frageAbholung() {
+  const ui = SpreadsheetApp.getUi();
+  const a = ui.prompt('Abholtermin', 'Wann kann abgeholt werden? (z. B. „Samstag, 23.01., 10–12 Uhr“)', ui.ButtonSet.OK_CANCEL);
+  if (a.getSelectedButton() !== ui.Button.OK || !a.getResponseText().trim()) return null;
+  return a.getResponseText().trim();
+}
+
+function markierteNr() {
+  const ui = SpreadsheetApp.getUi(), sh = SpreadsheetApp.getActiveSheet();
+  if (sh.getName() !== BLATT_BESTELLUNGEN) { ui.alert('Bitte im Blatt „Bestellungen“ eine Zeile der gewünschten Bestellung anklicken.'); return null; }
+  const row = sh.getActiveRange().getRow(), h = kopf(sh);
+  const nr = row > 1 ? String(sh.getRange(row, h.bestellnr + 1).getValue()) : '';
+  if (!nr) { ui.alert('In der markierten Zeile steht keine Bestellnummer.'); return null; }
+  return nr;
+}
+
+function ordner() {
+  const it = DriveApp.getFoldersByName(HOF.ordner);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(HOF.ordner);
+}
+
+/* ======================= Webseite: Angebote laden ======================= */
 function doGet() {
   return json({ ok: true, items: angebote() });
 }
 
-/* ---------- Webseite sendet Reservierung ---------- */
+/* ======================= Webseite: Reservierung senden ======================= */
 function doPost(e) {
   let d;
   try { d = JSON.parse(e.postData.contents); } catch (err) { return json({ ok: false, error: 'Ungültige Anfrage.' }); }
@@ -86,16 +270,19 @@ function doPost(e) {
     zeilen = wunsch.map(w => {
       const a = bestand[w.id], preis = Math.round(stueckpreis(a) * w.anzahl * 100) / 100;
       summe += preis;
-      return [jetzt, nr, a.id, `${a.artikel} (${a.einheit})`, a.gruppe, w.anzahl, preis, name, email, tel, msg, 'neu'];
+      return { zeitpunkt: jetzt, bestellnr: nr, artikel_id: a.id, artikel: `${a.artikel} (${a.einheit})`, gruppe: a.gruppe,
+        anzahl: w.anzahl, preis_ca: preis, name, email, telefon: tel, nachricht: msg, status: 'neu',
+        einzelpreis: a.preis, preis_je: a.preis_je };
     });
-    const sh = blatt(BLATT_BESTELLUNGEN);
-    sh.getRange(sh.getLastRow() + 1, 1, zeilen.length, zeilen[0].length).setValues(zeilen);
+    const sh = blatt(BLATT_BESTELLUNGEN), h = kopf(sh), breite = sh.getLastColumn();
+    const werteNeu = zeilen.map(z => { const r = new Array(breite).fill(''); for (const k in z) if (k in h) r[h[k]] = z[k]; return r; });
+    sh.getRange(sh.getLastRow() + 1, 1, werteNeu.length, breite).setValues(werteNeu);
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
   }
 
-  try { mails(nr, name, email, tel, msg, zeilen, summe); } catch (err) { console.error(err); }
+  try { reservierungsMails(nr, name, email, tel, msg, zeilen, summe); } catch (err) { console.error(err); }
   return json({ ok: true, nr: nr, summe: summe });
 }
 
@@ -103,7 +290,7 @@ function doPost(e) {
 function angebote() {
   const reserviert = {};
   werte(BLATT_BESTELLUNGEN).forEach(b => {
-    if (String(b.status).toLowerCase() === 'storniert') return;
+    if (istStorniert(b)) return;
     reserviert[b.artikel_id] = (reserviert[b.artikel_id] || 0) + Number(b.anzahl || 0);
   });
   return werte(BLATT_ANGEBOTE)
@@ -114,34 +301,46 @@ function angebote() {
       return {
         id: String(a.id), kategorie: String(a.kategorie).toLowerCase(), gruppe: txt(a.gruppe), gruppe_info: txt(a.gruppe_info),
         schlachtung: txt(a.schlachtung), abholung: txt(a.abholung), artikel: txt(a.artikel), einheit: txt(a.einheit),
-        gewicht_kg: Number(String(a.gewicht_kg).replace(',', '.')) || 0, preis: Number(String(a.preis).replace(',', '.')) || 0,
-        preis_je: txt(a.preis_je) || 'Stück', gesamt: gesamt, frei: frei
+        gewicht_kg: zahl(a.gewicht_kg), preis: zahl(a.preis), preis_je: txt(a.preis_je) || 'Stück', gesamt: gesamt, frei: frei
       };
     });
 }
 
-function mails(nr, name, email, tel, msg, zeilen, summe) {
-  const eur = n => n.toFixed(2).replace('.', ',') + ' €';
-  const liste = zeilen.map(z => `• ${z[5]} × ${z[3]} – ${z[4]} – ca. ${eur(z[6])}`).join('\n');
+function reservierungsMails(nr, name, email, tel, msg, zeilen, summe) {
+  const liste = zeilen.map(z => `• ${z.anzahl} × ${z.artikel} – ${z.gruppe} – ca. ${eur(z.preis_ca)}`).join('\n');
   const opts = { name: HOF.name };
   if (HOF.antwortAn) opts.replyTo = HOF.antwortAn;
   MailApp.sendEmail(email, `Eure Reservierung ${nr} – ${HOF.name}`,
     `Hallo ${name},\n\nvielen Dank für eure Reservierung! Folgendes haben wir für euch vorgemerkt:\n\n${liste}\n\n` +
     `Summe ca. ${eur(summe)} (abgerechnet wird nach tatsächlichem Gewicht, bezahlt bei Abholung).\n\n` +
-    `Den genauen Abholtermin schicken wir euch, sobald das Fleisch fertig ist.\n\nViele Grüße\n${HOF.name}`, opts);
+    `Sobald alles fertig ist, schicken wir euch die Rechnung und den Abholtermin.\n\nViele Grüße\n${HOF.name}`, opts);
   const an = HOF.benachrichtigen || Session.getEffectiveUser().getEmail();
   if (an) MailApp.sendEmail(an, `Neue Reservierung ${nr} von ${name}`,
     `${liste}\n\nSumme ca. ${eur(summe)}\n\nName: ${name}\nE-Mail: ${email}\nTelefon: ${tel}\nNachricht: ${msg}`);
 }
 
-/* ---------- Hilfsfunktionen ---------- */
+/* ======================= Hilfsfunktionen ======================= */
 function blatt(n) { const ss = SpreadsheetApp.getActive(); return ss.getSheetByName(n) || ss.insertSheet(n); }
+function kopf(sh) {
+  const v = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0];
+  return Object.fromEntries(v.map((x, i) => [String(x).trim().toLowerCase(), i]).filter(([k]) => k));
+}
 function werte(n) {
   const v = blatt(n).getDataRange().getValues();
   if (v.length < 2) return [];
   const h = v.shift().map(x => String(x).trim().toLowerCase());
   return v.map(r => Object.fromEntries(h.map((k, i) => [k, r[i]])));
 }
+function bestellungen() {
+  const sh = blatt(BLATT_BESTELLUNGEN), v = sh.getDataRange().getValues(), h = kopf(sh);
+  const keys = Object.keys(h);
+  return { sh, h, rows: v.slice(1).map((r, i) => ({ r: i + 2, v: Object.fromEntries(keys.map(k => [k, r[h[k]]])) })) };
+}
+function istStorniert(v) { return String(v.status || '').toLowerCase() === 'storniert'; }
+function zahl(v) { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/\s|€|kg/gi, '').replace(',', '.')); return isNaN(n) ? 0 : n; }
+function eur(n) { return n.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' €'; }
+function kgFmt(n) { return n.toFixed(3).replace('.', ',') + ' kg'; }
+function esc(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function txt(v) { return v instanceof Date ? Utilities.formatDate(v, 'Europe/Berlin', 'dd.MM.yyyy') : String(v ?? '').trim(); }
 function clean(v, max) { return String(v ?? '').replace(/^[=+\-@]/, "'$&").trim().slice(0, max); }
 function stueckpreis(a) { return a.preis_je.toLowerCase() === 'kg' && a.gewicht_kg ? a.preis * a.gewicht_kg : a.preis; }
