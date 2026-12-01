@@ -24,8 +24,8 @@ const HOF = {
   steuerhinweis: 'Umsatzsteuer nach Durchschnittssätzen gemäß § 24 UStG.',
   rechnungsPraefix: 'RE',
   ordner: 'Stiergärten Rechnungen',                  // Ordner in Google Drive für die PDF-Rechnungen
-  logoUrl: 'https://hochlandrindstiergaerten-lang.github.io/stiergaerten/logo.png',
-  webseite: 'https://hochlandrindstiergaerten-lang.github.io/stiergaerten/',
+  logoUrl: 'https://www.stiergaerten.de/logo.png',
+  webseite: 'https://www.stiergaerten.de/',
   antwortAn: '',        // Antwortadresse für Kundenmails, leer = euer Google-Konto
   benachrichtigen: ''   // wer bei neuen Reservierungen eine Mail bekommt, leer = euer Google-Konto
 };
