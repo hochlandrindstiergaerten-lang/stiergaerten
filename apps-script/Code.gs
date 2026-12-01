@@ -411,6 +411,7 @@ function doPost(e) {
   }
 
   try { reservierungsMails(nr, name, email, tel, msg, zeilen, summe); } catch (err) { console.error(err); }
+  if (d.newsletter === true) { try { abonnieren({ email, name }); } catch (err) { console.error(err); } }
   return json({ ok: true, nr: nr, summe: summe });
 }
 

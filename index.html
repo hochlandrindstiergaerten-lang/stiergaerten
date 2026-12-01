@@ -190,6 +190,7 @@ pre{white-space:pre-wrap;font-size:14px;background:var(--bg);padding:12px;border
     <label>Telefon<input id="fTel" type="tel" autocomplete="tel"></label>
   </div>
   <label>Nachricht (optional)<textarea id="fMsg" rows="3"></textarea></label>
+  <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400"><input type="checkbox" id="fNl" style="min-height:auto;margin-top:5px"><span>Ja, ich möchte den Newsletter abonnieren und erfahren, wenn es neue Ware gibt (jederzeit abbestellbar).</span></label>
   <input id="fWeb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
   <p class="note" style="margin:0">Die Reservierung ist erst einmal unverbindlich. Abgerechnet wird nach Gewicht, bezahlt bei Abholung.</p>
   <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400"><input type="checkbox" id="fOk" required style="min-height:auto;margin-top:5px">Ich bin einverstanden, dass meine Angaben zur Bearbeitung der Reservierung gespeichert werden.</label>
@@ -321,7 +322,7 @@ $('#form').addEventListener('submit', async e => {
   e.preventDefault();
   const l = lines(); if(!l.length) return;
   const d = {name:$('#fName').value.trim(), email:$('#fMail').value.trim(), telefon:$('#fTel').value.trim(),
-    nachricht:$('#fMsg').value.trim(), website:$('#fWeb').value, items:l.map(a => ({id:a.x.id, anzahl:a.q}))};
+    nachricht:$('#fMsg').value.trim(), website:$('#fWeb').value, newsletter:$('#fNl').checked, items:l.map(a => ({id:a.x.id, anzahl:a.q}))};
   const send = $('#dSend'); send.disabled = true; send.textContent = 'Wird gesendet …'; $('#dMsg').innerHTML = '';
   let res;
   if(CONFIG.apiUrl){
@@ -338,7 +339,7 @@ $('#form').addEventListener('submit', async e => {
   $('#dLines').innerHTML = '';
   $('#form').querySelectorAll('label').forEach(x => x.hidden = true);
   $('#dMsg').innerHTML = `<div class="ok"><strong style="font:700 22px 'Zilla Slab',serif">Danke, ${esc(d.name)}!</strong><br>
-    Eure Reservierung <strong>${esc(res.nr)}</strong> ist bei uns eingetragen. Eine Bestätigung ist unterwegs an <strong>${esc(d.email)}</strong>.
+    Eure Reservierung <strong>${esc(res.nr)}</strong> ist bei uns eingetragen. Eine Bestätigung ist unterwegs an <strong>${esc(d.email)}</strong>.${d.newsletter?' Für den Newsletter bekommt ihr zusätzlich eine Mail mit einem Bestätigungslink.':''}
     ${res.preview?'<br><span class="note">Vorschau: Hier wurde nichts gespeichert.</span>':''}</div>`;
   $('#dActs').innerHTML = '<button type="button" class="btn" id="dDone">Fertig</button>';
   $('#dDone').addEventListener('click', () => location.reload());
