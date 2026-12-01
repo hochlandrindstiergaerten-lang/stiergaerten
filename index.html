@@ -68,6 +68,15 @@ nav ul a{text-decoration:none;font-weight:600}nav ul a:hover{text-decoration:und
 .step button{width:44px;height:44px;border:0;background:transparent;color:var(--ink);font:700 22px sans-serif;cursor:pointer}
 .step button:disabled{opacity:.3;cursor:default}
 .step output{min-width:28px;text-align:center;font-weight:700}
+.nl{background:var(--hay);color:#1b2a21}
+.nl .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:24px 48px;align-items:center}
+.nl h2{margin-bottom:8px}.nl p{margin:0;max-width:34em}
+.nlf{display:grid;gap:10px}.nlf .row2{display:flex;flex-wrap:wrap;gap:10px}.nlf .row2>*{flex:1 1 180px}
+.nlf input[type=email],.nlf input[type=text]{background:#fff;color:#1b2a21;border-color:rgba(0,0,0,.15)}
+.nlf .chk{display:flex;gap:10px;align-items:flex-start;font-weight:400;font-size:14px}
+.nlf .chk input{min-height:auto;margin-top:4px}
+.nlmsg{background:#fff;border-radius:10px;padding:12px 14px;font-size:15px}
+@media(max-width:760px){.nl .wrap{grid-template-columns:minmax(0,1fr)}}
 .empty{padding:40px;text-align:center;color:var(--soft);border:1.5px dashed var(--line);border-radius:14px}
 details{border-bottom:1px solid var(--line);padding:14px 0}summary{font-weight:700;cursor:pointer}
 footer{background:var(--pine);color:#dfe8e0;font-size:15px}
@@ -99,7 +108,7 @@ pre{white-space:pre-wrap;font-size:14px;background:var(--bg);padding:12px;border
 <body>
 <nav><div class="wrap">
   <a class="brand" href="#top"><img src="logo.png" alt="">Stiergärten</a>
-  <ul><li><a href="#haltung">Unsere Haltung</a></li><li><a href="#angebote">Vorbestellen</a></li><li><a href="#fragen">Fragen</a></li><li><a href="#kontakt">Kontakt</a></li></ul>
+  <ul><li><a href="#haltung">Unsere Haltung</a></li><li><a href="#angebote">Vorbestellen</a></li><li><a href="#newsletter">Newsletter</a></li><li><a href="#fragen">Fragen</a></li><li><a href="#kontakt">Kontakt</a></li></ul>
 </div></nav>
 
 <header class="hero band" id="top"><div class="wrap">
@@ -132,6 +141,23 @@ pre{white-space:pre-wrap;font-size:14px;background:var(--bg);padding:12px;border
     <button class="chip" data-f="schnaps" aria-pressed="false">Schnaps</button>
   </div>
   <div id="list"><div class="empty">Angebote werden geladen …</div></div>
+</div></section>
+
+<section class="band nl" id="newsletter"><div class="wrap">
+  <div>
+    <h2>Nichts mehr verpassen</h2>
+    <p>Abonniert unseren Newsletter: Sobald wir neues Fleisch oder Schnaps zum Vorbestellen einstellen, bekommt ihr eine kurze Mail. Nicht öfter.</p>
+  </div>
+  <form class="nlf" id="nlForm">
+    <div class="row2">
+      <label>E-Mail<input id="nlMail" type="email" required autocomplete="email"></label>
+      <label>Vorname (optional)<input id="nlName" type="text" autocomplete="given-name"></label>
+    </div>
+    <input id="nlWeb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
+    <label class="chk"><input type="checkbox" required>Ich möchte den Newsletter erhalten und kann mich jederzeit über den Link in jeder Mail abmelden. Hinweise in der <a href="datenschutz.html">Datenschutzerklärung</a>.</label>
+    <button class="btn" type="submit" id="nlSend">Anmelden</button>
+    <div id="nlMsg" aria-live="polite"></div>
+  </form>
 </div></section>
 
 <section class="band" id="fragen"><div class="wrap" style="max-width:820px">
@@ -318,6 +344,22 @@ $('#form').addEventListener('submit', async e => {
   $('#dDone').addEventListener('click', () => location.reload());
   for(const k in cart) delete cart[k];
   if(CONFIG.apiUrl) load(); else render();
+});
+
+$('#nlForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = $('#nlSend'); btn.disabled = true;
+  const d = {action:'abo', email:$('#nlMail').value.trim(), name:$('#nlName').value.trim(), website:$('#nlWeb').value};
+  let res = {ok:true};
+  if(CONFIG.apiUrl){
+    try{ const r = await fetch(CONFIG.apiUrl, {method:'POST', body:JSON.stringify(d)}); res = await r.json(); }
+    catch(err){ res = {ok:false, error:'Die Verbindung hat nicht geklappt. Bitte versucht es noch einmal.'}; }
+  }
+  btn.disabled = false;
+  $('#nlMsg').innerHTML = res.ok
+    ? `<div class="nlmsg"><strong>Fast geschafft!</strong> Wir haben euch eine Mail an ${esc(d.email)} geschickt. Bitte bestätigt dort die Anmeldung über den Link.</div>`
+    : `<div class="nlmsg">${esc(res.error||'Etwas ist schiefgelaufen.')}</div>`;
+  if(res.ok) $('#nlForm').querySelectorAll('input').forEach(i => { if(i.type==='checkbox') i.checked=false; else i.value=''; });
 });
 
 load();

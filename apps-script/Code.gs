@@ -25,14 +25,17 @@ const HOF = {
   rechnungsPraefix: 'RE',
   ordner: 'Stiergärten Rechnungen',                  // Ordner in Google Drive für die PDF-Rechnungen
   logoUrl: 'https://hochlandrindstiergaerten-lang.github.io/stiergaerten/logo.png',
+  webseite: 'https://hochlandrindstiergaerten-lang.github.io/stiergaerten/',
   antwortAn: '',        // Antwortadresse für Kundenmails, leer = euer Google-Konto
   benachrichtigen: ''   // wer bei neuen Reservierungen eine Mail bekommt, leer = euer Google-Konto
 };
 
 const BLATT_ANGEBOTE = 'Angebote';
 const BLATT_BESTELLUNGEN = 'Bestellungen';
+const BLATT_NEWSLETTER = 'Newsletter';
+const SPALTEN_NEWSLETTER = ['email','name','status','angemeldet_am','bestaetigt_am','token'];
 const SPALTEN_ANGEBOTE = ['id','kategorie','gruppe','gruppe_info','schlachtung','abholung','artikel','einheit',
-  'gewicht_kg','preis','preis_je','anzahl_gesamt','manuell_vergeben','aktiv'];
+  'gewicht_kg','preis','preis_je','anzahl_gesamt','manuell_vergeben','aktiv','newsletter_gesendet'];
 const SPALTEN_BESTELLUNGEN = ['zeitpunkt','bestellnr','artikel_id','artikel','gruppe','anzahl','preis_ca',
   'name','email','telefon','nachricht','status',
   'einzelpreis','preis_je','gewicht_tatsaechlich_kg','betrag','rechnung_nr','rechnung_am'];
@@ -59,9 +62,15 @@ function setup() {
     ].forEach(r => a.appendRow(r));
     a.getRange('A:A').setNumberFormat('@'); a.getRange('E:F').setNumberFormat('@');
   }
-  // fehlende Spalten in "Bestellungen" hinten ergänzen (bestehende Daten bleiben unberührt)
-  const vorhanden = b.getLastRow() ? b.getRange(1, 1, 1, b.getLastColumn()).getValues()[0].map(x => String(x).trim().toLowerCase()) : [];
-  SPALTEN_BESTELLUNGEN.filter(s => !vorhanden.includes(s)).forEach(s => b.getRange(1, vorhanden.push(s)).setValue(s));
+  // fehlende Spalten hinten ergänzen (bestehende Daten bleiben unberührt)
+  const n = blatt(BLATT_NEWSLETTER);
+  [[a, SPALTEN_ANGEBOTE], [b, SPALTEN_BESTELLUNGEN], [n, SPALTEN_NEWSLETTER]].forEach(([sh, spalten]) => {
+    const vorhanden = sh.getLastRow() ? sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(x => String(x).trim().toLowerCase()) : [];
+    spalten.filter(s => !vorhanden.includes(s)).forEach(s => sh.getRange(1, vorhanden.push(s)).setValue(s));
+  });
+  n.setFrozenRows(1); n.getRange(1, 1, 1, n.getLastColumn()).setFontWeight('bold').setBackground('#e9c77b');
+  const hn = kopf(n);
+  n.getRange(2, hn.status + 1, Math.max(1, n.getMaxRows() - 1), 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['offen', 'aktiv', 'abgemeldet'], true).build());
 
   const leer = ss.getSheets().find(x => /^(Tabellenblatt1|Sheet1)$/.test(x.getName()) && x.getLastRow() === 0);
   if (leer) ss.deleteSheet(leer);
@@ -85,6 +94,8 @@ function onOpen() {
     .addItem('Rechnungsvorschau (markierte Bestellung)', 'vorschauMarkiert')
     .addItem('Rechnung + Abholung senden (markierte Bestellung)…', 'rechnungMarkiert')
     .addItem('Alle fertig gewogenen Bestellungen abrechnen…', 'rechnungAlle')
+    .addSeparator()
+    .addItem('Newsletter: neue Angebote verschicken…', 'newsletterSenden')
     .addSeparator()
     .addItem('Tabelle einrichten / aktualisieren', 'setup')
     .addToUi();
@@ -252,8 +263,111 @@ function ordner() {
   return it.hasNext() ? it.next() : DriveApp.createFolder(HOF.ordner);
 }
 
+/* ======================= Newsletter ======================= */
+function abonnieren(d) {
+  const email = clean(d.email, 150).toLowerCase(), name = clean(d.name, 100);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'Bitte eine gültige E-Mail-Adresse angeben.' };
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  let token, schonAktiv = false;
+  try {
+    const sh = blatt(BLATT_NEWSLETTER), h = kopf(sh), v = sh.getDataRange().getValues();
+    const i = v.findIndex((r, k) => k > 0 && String(r[h.email]).toLowerCase() === email);
+    if (i > 0 && v[i][h.status] === 'aktiv') schonAktiv = true;
+    else if (i > 0) {
+      token = String(v[i][h.token]);
+      sh.getRange(i + 1, h.status + 1).setValue('offen');
+    } else {
+      token = Utilities.getUuid();
+      const r = new Array(sh.getLastColumn()).fill('');
+      Object.entries({ email, name, status: 'offen', angemeldet_am: new Date(), token }).forEach(([k, x]) => r[h[k]] = x);
+      sh.appendRow(r);
+    }
+  } finally { lock.releaseLock(); }
+  if (!schonAktiv) {
+    const link = ScriptApp.getService().getUrl() + '?action=bestaetigen&token=' + token;
+    MailApp.sendEmail(email, `Bitte Newsletter bestätigen – ${HOF.name}`,
+      `Hallo${name ? ' ' + name : ''},\n\nbitte bestätigt eure Anmeldung zum Newsletter von ${HOF.name} mit diesem Link:\n\n${link}\n\n` +
+      `Wir schreiben euch nur, wenn es neue Ware zum Vorbestellen gibt. Abmelden geht jederzeit über den Link in jeder Mail.\n\n` +
+      `Falls ihr euch nicht angemeldet habt, ignoriert diese Mail einfach.\n\nViele Grüße\n${HOF.inhaber}`, { name: HOF.name });
+  }
+  return { ok: true };
+}
+
+function aboStatus(token, status) {
+  if (!token) return false;
+  const sh = blatt(BLATT_NEWSLETTER), h = kopf(sh), v = sh.getDataRange().getValues();
+  const i = v.findIndex((r, k) => k > 0 && String(r[h.token]) === String(token));
+  if (i < 1) return false;
+  if (status === 'aktiv' && v[i][h.status] === 'abgemeldet') return false;
+  sh.getRange(i + 1, h.status + 1).setValue(status);
+  if (status === 'aktiv') sh.getRange(i + 1, h.bestaetigt_am + 1).setValue(new Date());
+  return true;
+}
+
+function newsletterSenden() {
+  const ui = SpreadsheetApp.getUi();
+  const sh = blatt(BLATT_ANGEBOTE), h = kopf(sh), v = sh.getDataRange().getValues();
+  const frei = Object.fromEntries(angebote().map(a => [a.id, a]));
+  const neu = [];
+  v.forEach((r, i) => { if (i && r[h.id] && !r[h.newsletter_gesendet] && frei[String(r[h.id])] && frei[String(r[h.id])].frei > 0) neu.push({ zeile: i + 1, a: frei[String(r[h.id])] }); });
+  if (!neu.length) return ui.alert('Nichts Neues', 'Alle aktiven Angebote mit freier Menge waren schon im Newsletter.', ui.ButtonSet.OK);
+  const abos = werte(BLATT_NEWSLETTER).filter(x => x.status === 'aktiv' && x.email);
+  if (!abos.length) return ui.alert('Keine Abonnenten', 'Es gibt noch keine bestätigten Newsletter-Abonnenten.', ui.ButtonSet.OK);
+  const rest = MailApp.getRemainingDailyQuota();
+  const gruppen = [...new Set(neu.map(n => n.a.gruppe))];
+  if (ui.alert('Newsletter verschicken?', `Neu dabei: ${gruppen.join(', ')} (${neu.length} Artikel)\n\nEmpfänger: ${abos.length} Abonnenten` +
+      (abos.length > rest ? `\n\nAchtung: Heute können nur noch ${rest} Mails verschickt werden. Der Rest bekommt keine Mail – lieber morgen senden.` : ''), ui.ButtonSet.OK_CANCEL) !== ui.Button.OK) return;
+  const betreff = `Neu zum Vorbestellen: ${gruppen.join(', ')} – ${HOF.name}`;
+  let gesendet = 0;
+  abos.slice(0, rest).forEach(x => {
+    const ab = ScriptApp.getService().getUrl() + '?action=abmelden&token=' + x.token;
+    try { MailApp.sendEmail(String(x.email), betreff, newsletterText(neu, x, ab), { name: HOF.name, htmlBody: newsletterHtml(neu, x, ab), replyTo: HOF.antwortAn || HOF.email }); gesendet++; }
+    catch (err) { console.error(err); }
+  });
+  const heute = new Date();
+  neu.forEach(n => sh.getRange(n.zeile, h.newsletter_gesendet + 1).setValue(heute));
+  ui.alert('Verschickt', `Newsletter ging an ${gesendet} Abonnenten.`, ui.ButtonSet.OK);
+}
+
+function newsletterGruppen(neu) {
+  const g = {};
+  neu.forEach(n => (g[n.a.gruppe] = g[n.a.gruppe] || []).push(n.a));
+  return Object.entries(g);
+}
+function preisText(a) { return `${eur(a.preis)} / ${a.preis_je}`; }
+
+function newsletterText(neu, x, ab) {
+  return `Hallo${x.name ? ' ' + x.name : ''},\n\nbei uns gibt es wieder etwas Neues zum Vorbestellen:\n\n` +
+    newsletterGruppen(neu).map(([g, as]) => `${g}${as[0].schlachtung ? ' – Schlachtung ' + as[0].schlachtung : ''}${as[0].abholung ? ', Abholung ' + as[0].abholung : ''}\n` +
+      as.map(a => `• ${a.artikel} (${a.einheit}) – ${preisText(a)} – noch ${a.frei} verfügbar`).join('\n')).join('\n\n') +
+    `\n\nJetzt reservieren: ${HOF.webseite}\n\nViele Grüße\n${HOF.inhaber}\n${HOF.name}\n\nKeine Mails mehr? Hier abmelden: ${ab}`;
+}
+
+function newsletterHtml(neu, x, ab) {
+  const e = esc;
+  return `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1b2a21;max-width:560px">
+    <p>Hallo${x.name ? ' ' + e(x.name) : ''},</p><p>bei uns gibt es wieder etwas Neues zum Vorbestellen:</p>
+    ${newsletterGruppen(neu).map(([g, as]) => `<h3 style="font-family:Georgia,serif;margin:18px 0 2px">${e(g)}</h3>
+      <p style="margin:0 0 6px;color:#5b6a5f;font-size:13px">${as[0].gruppe_info ? e(as[0].gruppe_info) + ' · ' : ''}${as[0].schlachtung ? 'Schlachtung ' + e(as[0].schlachtung) + ' · ' : ''}${as[0].abholung ? 'Abholung ' + e(as[0].abholung) : ''}</p>
+      <table style="border-collapse:collapse;width:100%">${as.map(a => `<tr><td style="padding:5px 0;border-bottom:1px solid #eee">${e(a.artikel)} <span style="color:#5b6a5f;font-size:13px">(${e(a.einheit)})</span></td>
+        <td style="text-align:right;white-space:nowrap;border-bottom:1px solid #eee">${e(preisText(a))}</td>
+        <td style="text-align:right;white-space:nowrap;border-bottom:1px solid #eee;color:#3d7a52;font-size:13px;padding-left:10px">noch ${a.frei}</td></tr>`).join('')}</table>`).join('')}
+    <p style="margin:24px 0"><a href="${e(HOF.webseite)}" style="background:#c8332b;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold">Jetzt reservieren</a></p>
+    <p>Viele Grüße<br>${e(HOF.inhaber)}<br>${e(HOF.name)}</p>
+    <p style="font-size:12px;color:#5b6a5f">Ihr bekommt diese Mail, weil ihr den Newsletter von ${e(HOF.name)} abonniert habt. <a href="${e(ab)}" style="color:#5b6a5f">Abmelden</a></p></div>`;
+}
+
+function seite(text) {
+  return HtmlService.createHtmlOutput(`<div style="font-family:Arial,sans-serif;max-width:480px;margin:60px auto;padding:24px;text-align:center;color:#1b2a21">
+    <h2 style="font-family:Georgia,serif">${esc(HOF.name)}</h2><p style="font-size:17px">${esc(text)}</p>
+    <p><a href="${esc(HOF.webseite)}" style="color:#c8332b">Zur Webseite</a></p></div>`).setTitle(HOF.name);
+}
+
 /* ======================= Webseite: Angebote laden ======================= */
-function doGet() {
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  if (p.action === 'bestaetigen') return seite(aboStatus(p.token, 'aktiv') ? 'Danke! Euer Newsletter-Abo ist bestätigt. Wir melden uns, sobald es wieder etwas Neues gibt.' : 'Dieser Link ist ungültig oder schon verwendet.');
+  if (p.action === 'abmelden') return seite(aboStatus(p.token, 'abgemeldet') ? 'Ihr seid vom Newsletter abgemeldet und bekommt keine Mails mehr von uns.' : 'Dieser Link ist ungültig.');
   return json({ ok: true, items: angebote() });
 }
 
@@ -262,6 +376,7 @@ function doPost(e) {
   let d;
   try { d = JSON.parse(e.postData.contents); } catch (err) { return json({ ok: false, error: 'Ungültige Anfrage.' }); }
   if (d.website) return json({ ok: true, nr: 'OK' });                      // Spam-Falle
+  if (d.action === 'abo') return json(abonnieren(d));
   const name = clean(d.name, 100), email = clean(d.email, 150), tel = clean(d.telefon, 50), msg = clean(d.nachricht, 1000);
   if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: 'Bitte Name und gültige E-Mail angeben.' });
   const wunsch = (Array.isArray(d.items) ? d.items : [])
