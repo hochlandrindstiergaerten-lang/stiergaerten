@@ -47,7 +47,7 @@ const EINSTELLUNGEN = [
 ];
 const SPALTEN_NEWSLETTER = ['email','name','status','angemeldet_am','bestaetigt_am','token'];
 const SPALTEN_ANGEBOTE = ['id','kategorie','gruppe','gruppe_info','schlachtung','abholung','artikel','einheit',
-  'gewicht_kg','preis','preis_je','anzahl_gesamt','manuell_vergeben','aktiv','newsletter_gesendet'];
+  'gewicht_kg','preis','preis_je','anzahl_gesamt','manuell_vergeben','aktiv','newsletter_gesendet','bild'];
 const SPALTEN_BESTELLUNGEN = ['zeitpunkt','bestellnr','artikel_id','artikel','gruppe','anzahl','preis_ca',
   'name','email','telefon','nachricht','status',
   'einzelpreis','preis_je','gewicht_tatsaechlich_kg','betrag','rechnung_nr','rechnung_am'];
@@ -455,7 +455,7 @@ function angebote() {
       return {
         id: String(a.id), kategorie: String(a.kategorie).toLowerCase(), gruppe: txt(a.gruppe), gruppe_info: txt(a.gruppe_info),
         schlachtung: txt(a.schlachtung), abholung: txt(a.abholung), artikel: txt(a.artikel), einheit: txt(a.einheit),
-        gewicht_kg: zahl(a.gewicht_kg), preis: zahl(a.preis), preis_je: txt(a.preis_je) || 'Stück', gesamt: gesamt, frei: frei
+        gewicht_kg: zahl(a.gewicht_kg), preis: zahl(a.preis), preis_je: txt(a.preis_je) || 'Stück', bild: txt(a.bild), gesamt: gesamt, frei: frei
       };
     });
 }

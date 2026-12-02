@@ -59,6 +59,7 @@ nav ul a{text-decoration:none;font-weight:600}nav ul a:hover{text-decoration:und
 .item{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 16px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
 .item:last-child{border-bottom:0}
 .item.sold{opacity:.55}
+.pic{grid-column:1/-1;display:block;border-radius:10px;overflow:hidden;margin-bottom:4px}.pic img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
 .nm{font-weight:700}.nm small{display:block;font-weight:400;color:var(--soft);font-size:14px}
 .pr{text-align:right;white-space:nowrap;font-weight:700}.pr small{display:block;font-weight:400;color:var(--soft);font-size:13px}
 .av{grid-column:1/-1;display:flex;align-items:center;gap:10px;font-size:14px;color:var(--soft)}
@@ -140,6 +141,7 @@ pre{white-space:pre-wrap;font-size:14px;background:var(--bg);padding:12px;border
     <button class="chip" data-f="rind" aria-pressed="false">Rindfleisch</button>
     <button class="chip" data-f="lamm" aria-pressed="false">Lammfleisch</button>
     <button class="chip" data-f="schnaps" aria-pressed="false">Schnaps</button>
+    <button class="chip" data-f="fell" aria-pressed="false">Felle</button>
   </div>
   <div id="list"><div class="empty">Angebote werden geladen …</div></div>
 </div></section>
@@ -208,7 +210,7 @@ const CONFIG = {
   email: 'hochlandrind.stiergaerten@gmail.com'   // Kontaktadresse im Fußbereich (anpassen)
 };
 /* Beispieldaten – nur sichtbar, solange apiUrl leer ist (Vorschau). Lamm-Preise: Liste vom Hof; Rind/Schnaps: Platzhalter */
-const DEMO = `id,kategorie,gruppe,gruppe_info,schlachtung,abholung,artikel,einheit,gewicht_kg,preis,preis_je,anzahl_gesamt,anzahl_vergeben,aktiv
+const DEMO = `id,kategorie,gruppe,gruppe_info,schlachtung,abholung,artikel,einheit,gewicht_kg,preis,preis_je,anzahl_gesamt,anzahl_vergeben,aktiv,bild
 R-01,rind,Ochse „Bruno“,Hochlandrind · 3 Jahre,Februar 2027,ab Ende Februar,Mischpaket,Paket ca. 10 kg,10,19.50,kg,16,9,ja
 R-02,rind,Färse „Mira“,Hochlandrind · 30 Monate,April 2027,ab Ende April,Mischpaket,Paket ca. 10 kg,10,19.50,kg,16,2,ja
 L-01,lamm,Weidelämmer Januar,Walliser Schwarznase · 2 Lämmer,Januar 2027,ab Mitte Januar,Lammhackfleisch,Packung ca. 500 g,0.5,16.00,kg,8,3,ja
@@ -219,12 +221,15 @@ L-05,lamm,Weidelämmer Januar,,,,Lammgulasch,Packung ca. 500 g,0.5,18.00,kg,6,2,
 L-06,lamm,Weidelämmer Januar,,,,Lammkoteletts,Packung ca. 400 g,0.4,30.00,kg,6,4,ja
 L-07,lamm,Weidelämmer Januar,,,,Lammrücken,Stück ca. 800 g,0.8,45.00,kg,2,0,ja
 L-08,lamm,Weidelämmer Januar,,,,Lammfilet,Packung ca. 200 g,0.2,50.00,kg,4,3,ja
-S-01,schnaps,Aus unserem Streuobst,Brennerei-Erzeugnis · 40 % vol,,ab sofort,Streuobstbrand,Flasche 0,5 l,,24.00,Flasche,40,11,ja`;
+S-01,schnaps,Aus unserem Streuobst,Aus Äpfeln und Birnen · 40 % vol,,ab sofort,Streuobstbrand,"Flasche 0,5 l",,24.00,Flasche,40,11,ja
+F-01,fell,Rinderfelle,Gegerbt · Einzelstücke,,ab sofort,Fell hell,Einzelstück,,450,Stück,1,0,ja,bilder/fell-hell.jpg
+F-02,fell,Rinderfelle,,,,Fell schwarz,Einzelstück,,450,Stück,1,0,ja,bilder/fell-schwarz.jpg`;
 /* ================================================================ */
 
 const CAT = {rind:['Rindfleisch','Vom schottischen Hochlandrind. Reifes, dunkles Fleisch mit feiner Marmorierung – im 10-kg-Paket, quer durchs Tier.'],
   lamm:['Lammfleisch',''],
-  schnaps:['Schnaps','Gebrannt aus dem Obst unserer Streuobstwiesen.']};
+  schnaps:['Schnaps','Gebrannt aus dem Obst unserer Streuobstwiesen.'],
+  fell:['Rinderfelle','Gegerbt und jedes ein Einzelstück. Zum Vergrößern aufs Bild tippen.']};
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = v => { const n = parseFloat(String(v ?? '').replace(/\s|€/g,'').replace(',', '.')); return isNaN(n) ? 0 : n; };
@@ -264,7 +269,9 @@ async function load(){
 function itemHtml(x){
   const q = cart[x.id]||0, sold = x.frei<=0, pct = x.gesamt ? Math.round((x.gesamt-x.frei)/x.gesamt*100) : 0;
   const perKg = x.preis_je.toLowerCase()=='kg';
+  const bild = /^bilder\/[\w.-]+\.(jpe?g|png|webp)$/i.test(x.bild||'') ? x.bild : '';
   return `<div class="item${sold?' sold':''}">
+    ${bild?`<a class="pic" href="${esc(bild)}" target="_blank" rel="noopener"><img src="${esc(bild)}" alt="${esc(x.artikel)}" loading="lazy"></a>`:''}
     <div class="nm">${esc(x.artikel)}<small>${esc(x.einheit)}</small></div>
     <div class="pr">${eur(x.preis)} / ${esc(x.preis_je)}${perKg&&x.kg?`<small>ca. ${eur(unitPrice(x))}</small>`:''}</div>
     <div class="step" role="group" aria-label="Menge ${esc(x.artikel)}">
