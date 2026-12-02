@@ -17,8 +17,8 @@ const HOF = {
   email: 'hochlandrind.stiergaerten@gmail.com',
   abholort: 'bei uns am Hof, Autenweiler 2, 88697 Bermatingen-Autenweiler',
   zahlung: 'Bezahlt wird bei Abholung.',
-  bank: { inhaber: '', iban: '', bic: '' },          // optional – leer lassen, dann erscheint keine Bankverbindung
-  steuernummer: '',                                  // Steuernummer vom Finanzamt – Pflicht auf Rechnungen über 250 € brutto
+  bank: { inhaber: '', iban: '', bic: '' },          // NICHT hier eintragen → Blatt "Einstellungen"
+  steuernummer: '',                                  // NICHT hier eintragen → Blatt "Einstellungen"
   // Umsatzsteuer nach Durchschnittssätzen (§ 24 UStG). Preise in der Tabelle sind BRUTTO.
   ust: { standard: 7.8, schnaps: 19 },               // Prozent; "schnaps" gilt für Kategorie "schnaps" im Blatt Angebote
   steuerhinweis: 'Umsatzsteuer nach Durchschnittssätzen gemäß § 24 UStG.',
@@ -26,13 +26,25 @@ const HOF = {
   ordner: 'Stiergärten Rechnungen',                  // Ordner in Google Drive für die PDF-Rechnungen
   logoUrl: 'https://www.stiergaerten.de/logo.png',
   webseite: 'https://www.stiergaerten.de/',
-  antwortAn: '',        // Antwortadresse für Kundenmails, leer = euer Google-Konto
-  benachrichtigen: ''   // wer bei neuen Reservierungen eine Mail bekommt, leer = euer Google-Konto
+  antwortAn: '',        // → Blatt "Einstellungen"
+  benachrichtigen: ''   // → Blatt "Einstellungen"
 };
 
 const BLATT_ANGEBOTE = 'Angebote';
 const BLATT_BESTELLUNGEN = 'Bestellungen';
 const BLATT_NEWSLETTER = 'Newsletter';
+const BLATT_EINSTELLUNGEN = 'Einstellungen';
+// Private Angaben stehen nur im Blatt "Einstellungen" der Tabelle – nie im Code (der liegt öffentlich auf GitHub).
+const EINSTELLUNGEN = [
+  ['steuernummer', '', 'Steuernummer vom Finanzamt (Pflicht auf Rechnungen über 250 € brutto)'],
+  ['iban', '', 'Optional: IBAN für Überweisungen – leer = keine Bankverbindung auf der Rechnung'],
+  ['bic', '', 'Optional: BIC'],
+  ['kontoinhaber', '', 'Optional: Kontoinhaber'],
+  ['antwort_an', '', 'Antwortadresse für Kundenmails, z. B. info@stiergaerten.de – leer = euer Google-Konto'],
+  ['benachrichtigen', '', 'Wer bei neuen Reservierungen eine Mail bekommt (mehrere mit Komma) – leer = euer Google-Konto'],
+  ['ust_standard', 7.8, 'Umsatzsteuer-Durchschnittssatz § 24 UStG in % (Fleisch u. a.)'],
+  ['ust_schnaps', 19, 'Umsatzsteuer in % für Kategorie "schnaps"']
+];
 const SPALTEN_NEWSLETTER = ['email','name','status','angemeldet_am','bestaetigt_am','token'];
 const SPALTEN_ANGEBOTE = ['id','kategorie','gruppe','gruppe_info','schlachtung','abholung','artikel','einheit',
   'gewicht_kg','preis','preis_je','anzahl_gesamt','manuell_vergeben','aktiv','newsletter_gesendet'];
@@ -71,6 +83,13 @@ function setup() {
   n.setFrozenRows(1); n.getRange(1, 1, 1, n.getLastColumn()).setFontWeight('bold').setBackground('#e9c77b');
   const hn = kopf(n);
   n.getRange(2, hn.status + 1, Math.max(1, n.getMaxRows() - 1), 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['offen', 'aktiv', 'abgemeldet'], true).build());
+
+  const es = blatt(BLATT_EINSTELLUNGEN);
+  if (es.getLastRow() === 0) es.appendRow(['schluessel', 'wert', 'beschreibung']);
+  const da = es.getDataRange().getValues().map(r => String(r[0]));
+  EINSTELLUNGEN.filter(([k]) => !da.includes(k)).forEach(r => es.appendRow(r));
+  es.setFrozenRows(1); es.getRange(1, 1, 1, 3).setFontWeight('bold').setBackground('#e9c77b');
+  es.getRange('B:B').setNumberFormat('@'); es.setColumnWidth(1, 150); es.setColumnWidth(2, 260); es.setColumnWidth(3, 520);
 
   const leer = ss.getSheets().find(x => /^(Tabellenblatt1|Sheet1)$/.test(x.getName()) && x.getLastRow() === 0);
   if (leer) ss.deleteSheet(leer);
@@ -136,6 +155,7 @@ function rechnungAlle() {
 
 /* ======================= Rechnung berechnen & senden ======================= */
 function berechne(nr) {
+  ladeEinstellungen();
   const B = bestellungen();
   const preise = Object.fromEntries(werte(BLATT_ANGEBOTE).map(a => [String(a.id), a]));
   const pos = B.rows.filter(x => String(x.v.bestellnr) === nr && !istStorniert(x.v));
@@ -164,6 +184,7 @@ function berechne(nr) {
 }
 
 function sende(r, abholung) {
+  ladeEinstellungen();
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     if (!r.renr) r.renr = naechsteRechnungsnr();
@@ -265,6 +286,7 @@ function ordner() {
 
 /* ======================= Newsletter ======================= */
 function abonnieren(d) {
+  ladeEinstellungen();
   const email = clean(d.email, 150).toLowerCase(), name = clean(d.name, 100);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'Bitte eine gültige E-Mail-Adresse angeben.' };
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
@@ -305,6 +327,7 @@ function aboStatus(token, status) {
 }
 
 function newsletterSenden() {
+  ladeEinstellungen();
   const ui = SpreadsheetApp.getUi();
   const sh = blatt(BLATT_ANGEBOTE), h = kopf(sh), v = sh.getDataRange().getValues();
   const frei = Object.fromEntries(angebote().map(a => [a.id, a]));
@@ -436,6 +459,7 @@ function angebote() {
 }
 
 function reservierungsMails(nr, name, email, tel, msg, zeilen, summe) {
+  ladeEinstellungen();
   const liste = zeilen.map(z => `• ${z.anzahl} × ${z.artikel} – ${z.gruppe} – ca. ${eur(z.preis_ca)}`).join('\n');
   const opts = { name: HOF.name };
   if (HOF.antwortAn) opts.replyTo = HOF.antwortAn;
@@ -446,6 +470,22 @@ function reservierungsMails(nr, name, email, tel, msg, zeilen, summe) {
   const an = HOF.benachrichtigen || Session.getEffectiveUser().getEmail();
   if (an) MailApp.sendEmail(an, `Neue Reservierung ${nr} von ${name}`,
     `${liste}\n\nSumme ca. ${eur(summe)}\n\nName: ${name}\nE-Mail: ${email}\nTelefon: ${tel}\nNachricht: ${msg}`);
+}
+
+/* ======================= Einstellungen aus der Tabelle ======================= */
+let EINSTELLUNGEN_GELADEN = false;
+function ladeEinstellungen() {
+  if (EINSTELLUNGEN_GELADEN) return;
+  EINSTELLUNGEN_GELADEN = true;
+  const sh = SpreadsheetApp.getActive().getSheetByName(BLATT_EINSTELLUNGEN);
+  if (!sh || sh.getLastRow() < 2) return;
+  const w = Object.fromEntries(sh.getDataRange().getValues().slice(1).map(r => [String(r[0]).trim(), String(r[1] ?? '').trim()]));
+  HOF.steuernummer = w.steuernummer || '';
+  HOF.bank = { iban: w.iban || '', bic: w.bic || '', inhaber: w.kontoinhaber || '' };
+  HOF.antwortAn = w.antwort_an || '';
+  HOF.benachrichtigen = w.benachrichtigen || '';
+  if (w.ust_standard) HOF.ust.standard = zahl(w.ust_standard);
+  if (w.ust_schnaps) HOF.ust.schnaps = zahl(w.ust_schnaps);
 }
 
 /* ======================= Hilfsfunktionen ======================= */
