@@ -282,9 +282,9 @@ function render(){
     const list = items.filter(x => x.kategorie==c); if(!list.length) return '';
     const groups = [...new Set(list.map(x => x.gruppe))];
     return `<div class="cat"><h3>${CAT[c][0]}</h3><p>${CAT[c][1]}</p><div class="groups">${groups.map(g => {
-      const gi = list.filter(x => x.gruppe==g), h = gi.find(x => x.gruppe_info||x.schlachtung||x.abholung) || gi[0];
+      const gi = list.filter(x => x.gruppe==g), h = gi.find(x => x.gruppe_info||x.abholung) || gi[0];
       return `<article class="card"><div class="ch"><div><h4>${esc(g)}</h4><span class="note">${esc(h.gruppe_info)}</span></div>
-        <div class="when">${h.schlachtung?`Schlachtung <b>${esc(h.schlachtung)}</b><br>`:''}${h.abholung?`Abholung <b>${esc(h.abholung)}</b>`:''}</div></div>
+        <div class="when">${h.abholung?`Abholung <b>${esc(h.abholung)}</b>`:''}</div></div>
         ${gi.map(itemHtml).join('')}</article>`; }).join('')}</div></div>`; }).join('');
   $('#list').innerHTML = html || '<div class="empty">Gerade ist hier nichts eingestellt. Schau bald wieder vorbei!</div>';
   updateCart();

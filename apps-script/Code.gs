@@ -361,7 +361,7 @@ function preisText(a) { return `${eur(a.preis)} / ${a.preis_je}`; }
 
 function newsletterText(neu, x, ab) {
   return `Hallo${x.name ? ' ' + x.name : ''},\n\nbei uns gibt es wieder etwas Neues zum Vorbestellen:\n\n` +
-    newsletterGruppen(neu).map(([g, as]) => `${g}${as[0].schlachtung ? ' – Schlachtung ' + as[0].schlachtung : ''}${as[0].abholung ? ', Abholung ' + as[0].abholung : ''}\n` +
+    newsletterGruppen(neu).map(([g, as]) => `${g}${as[0].abholung ? ' – Abholung ' + as[0].abholung : ''}\n` +
       as.map(a => `• ${a.artikel} (${a.einheit}) – ${preisText(a)} – noch ${a.frei} verfügbar`).join('\n')).join('\n\n') +
     `\n\nJetzt reservieren: ${HOF.webseite}\n\nViele Grüße\n${HOF.inhaber}\n${HOF.name}\n\nKeine Mails mehr? Hier abmelden: ${ab}`;
 }
@@ -371,7 +371,7 @@ function newsletterHtml(neu, x, ab) {
   return `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1b2a21;max-width:560px">
     <p>Hallo${x.name ? ' ' + e(x.name) : ''},</p><p>bei uns gibt es wieder etwas Neues zum Vorbestellen:</p>
     ${newsletterGruppen(neu).map(([g, as]) => `<h3 style="font-family:Georgia,serif;margin:18px 0 2px">${e(g)}</h3>
-      <p style="margin:0 0 6px;color:#5b6a5f;font-size:13px">${as[0].gruppe_info ? e(as[0].gruppe_info) + ' · ' : ''}${as[0].schlachtung ? 'Schlachtung ' + e(as[0].schlachtung) + ' · ' : ''}${as[0].abholung ? 'Abholung ' + e(as[0].abholung) : ''}</p>
+      <p style="margin:0 0 6px;color:#5b6a5f;font-size:13px">${as[0].gruppe_info ? e(as[0].gruppe_info) + ' · ' : ''}${as[0].abholung ? 'Abholung ' + e(as[0].abholung) : ''}</p>
       <table style="border-collapse:collapse;width:100%">${as.map(a => `<tr><td style="padding:5px 0;border-bottom:1px solid #eee">${e(a.artikel)} <span style="color:#5b6a5f;font-size:13px">(${e(a.einheit)})</span></td>
         <td style="text-align:right;white-space:nowrap;border-bottom:1px solid #eee">${e(preisText(a))}</td>
         <td style="text-align:right;white-space:nowrap;border-bottom:1px solid #eee;color:#3d7a52;font-size:13px;padding-left:10px">noch ${a.frei}</td></tr>`).join('')}</table>`).join('')}
