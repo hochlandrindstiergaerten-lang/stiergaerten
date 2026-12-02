@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Newsletter – Hof Stiergärten</title>
+<link rel="icon" href="logo.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<script src="config.js"></script>
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:#e9c77b;color:#1b2a21;font:17px/1.55 "Source Sans 3",system-ui,sans-serif}
+main{flex:1;display:flex;align-items:center;justify-content:center;padding:32px 16px}
+.card{background:#fff;border-radius:20px;padding:clamp(24px,5vw,44px);max-width:480px;width:100%;text-align:center;box-shadow:0 14px 30px rgba(60,40,0,.18)}
+.card img{width:150px;height:150px}
+h1{font-family:"Zilla Slab",Georgia,serif;font-size:clamp(28px,5vw,36px);line-height:1.1;margin:16px 0 10px}
+p{margin:0 0 20px}
+.btn{display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:10px;background:#c8332b;color:#fff;text-decoration:none;font-weight:700}
+.spin{width:28px;height:28px;border:3px solid #e3e6dd;border-top-color:#1f3a2b;border-radius:50%;margin:8px auto 20px;animation:r 1s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+footer{font-size:14px;text-align:center;padding:16px}footer a{color:inherit}
+</style>
+</head>
+<body>
+<main><div class="card">
+  <img src="logo.png" alt="Logo Hof Stiergärten">
+  <h1 id="t">Einen Moment …</h1>
+  <div class="spin" id="spin"></div>
+  <p id="m"></p>
+  <a class="btn" href="index.html">Zu den Angeboten</a>
+</div></main>
+<footer><a href="impressum.html">Impressum</a> · <a href="datenschutz.html">Datenschutz</a></footer>
+<script>
+{
+  const q = new URLSearchParams(location.search);
+  const aktion = q.get('aktion'), token = q.get('token') || '';
+  const T = {
+    bestaetigen: ['Danke, ihr seid dabei!', 'Euer Newsletter-Abo ist bestätigt. Wir melden uns, sobald es wieder Fleisch oder Schnaps zum Vorbestellen gibt.'],
+    abmelden: ['Ihr seid abgemeldet', 'Ihr bekommt keinen Newsletter mehr von uns. Schade – ihr könnt euch jederzeit wieder auf unserer Seite anmelden.']
+  };
+  const fehler = (m) => { document.getElementById('t').textContent = 'Das hat nicht geklappt'; document.getElementById('m').textContent = m; };
+  const fertig = () => document.getElementById('spin').remove();
+  const api = window.STIERGAERTEN && window.STIERGAERTEN.apiUrl;
+  if (!T[aktion] || !token || !api) { fertig(); fehler('Dieser Link ist unvollständig. Bitte öffnet ihn direkt aus der E-Mail.'); }
+  else {
+    fetch(api + '?format=json&action=' + encodeURIComponent(aktion) + '&token=' + encodeURIComponent(token))
+      .then(r => r.json())
+      .then(j => { fertig(); if (j.ok) { document.getElementById('t').textContent = T[aktion][0]; document.getElementById('m').textContent = T[aktion][1]; }
+                   else fehler(aktion === 'bestaetigen' ? 'Dieser Link ist ungültig oder ihr habt euch inzwischen abgemeldet. Meldet euch einfach neu an.' : 'Dieser Link ist ungültig.'); })
+      .catch(() => { fertig(); fehler('Die Verbindung hat nicht geklappt. Bitte versucht es gleich noch einmal.'); });
+  }
+}
+</script>
+</body>
+</html>

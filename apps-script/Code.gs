@@ -306,7 +306,7 @@ function abonnieren(d) {
     }
   } finally { lock.releaseLock(); }
   if (!schonAktiv) {
-    const link = ScriptApp.getService().getUrl() + '?action=bestaetigen&token=' + token;
+    const link = HOF.webseite + 'newsletter.html?aktion=bestaetigen&token=' + token;
     sendeMail(email, `Bitte Newsletter bestätigen – ${HOF.name}`,
       `Hallo${name ? ' ' + name : ''},\n\nbitte bestätigt eure Anmeldung zum Newsletter von ${HOF.name} mit diesem Link:\n\n${link}\n\n` +
       `Wir schreiben euch nur, wenn es neue Ware zum Vorbestellen gibt. Abmelden geht jederzeit über den Link in jeder Mail.\n\n` +
@@ -343,7 +343,7 @@ function newsletterSenden() {
   const betreff = `Neu zum Vorbestellen: ${gruppen.join(', ')} – ${HOF.name}`;
   let gesendet = 0;
   abos.slice(0, rest).forEach(x => {
-    const ab = ScriptApp.getService().getUrl() + '?action=abmelden&token=' + x.token;
+    const ab = HOF.webseite + 'newsletter.html?aktion=abmelden&token=' + x.token;
     try { sendeMail(String(x.email), betreff, newsletterText(neu, x, ab), { name: HOF.name, htmlBody: newsletterHtml(neu, x, ab), replyTo: HOF.antwortAn || HOF.email }); gesendet++; }
     catch (err) { console.error(err); }
   });
@@ -389,6 +389,8 @@ function seite(text) {
 /* ======================= Webseite: Angebote laden ======================= */
 function doGet(e) {
   const p = (e && e.parameter) || {};
+  if (p.format === 'json' && (p.action === 'bestaetigen' || p.action === 'abmelden'))
+    return json({ ok: aboStatus(p.token, p.action === 'bestaetigen' ? 'aktiv' : 'abgemeldet') });
   if (p.action === 'bestaetigen') return seite(aboStatus(p.token, 'aktiv') ? 'Danke! Euer Newsletter-Abo ist bestätigt. Wir melden uns, sobald es wieder etwas Neues gibt.' : 'Dieser Link ist ungültig oder schon verwendet.');
   if (p.action === 'abmelden') return seite(aboStatus(p.token, 'abgemeldet') ? 'Ihr seid vom Newsletter abgemeldet und bekommt keine Mails mehr von uns.' : 'Dieser Link ist ungültig.');
   return json({ ok: true, items: angebote() });

@@ -7,6 +7,7 @@
 <meta name="description" content="Hof Stiergärten in Autenweiler: Rindfleisch vom Hochlandrind, Lammfleisch von unseren Schafen und Brand aus Streuobst vorbestellen.">
 <link rel="icon" href="logo.png">
 <link rel="stylesheet" href="fonts/fonts.css">
+<script src="config.js"></script>
 <style>
 /* VOICE: warm, ehrlich, bäuerlich – Hoftafel statt Onlineshop
    IDEA: die Kreidetafel am Hoftor: was gerade da ist, was es kostet, wie viel noch übrig ist
@@ -203,7 +204,7 @@ pre{white-space:pre-wrap;font-size:14px;background:var(--bg);padding:12px;border
 /* ================= EINSTELLUNGEN – hier anpassen ================= */
 const CONFIG = {
   // Web-App-URL aus Google Apps Script (endet auf /exec) – siehe Code.gs
-  apiUrl: 'https://script.google.com/macros/s/AKfycbzeBE2mIRTOYo6TwBj4OpVaHWlZreZP-s-J9Ny7OwHSMo43mtrjZskz85lVYWDF6ooPHw/exec',
+  apiUrl: (window.STIERGAERTEN && window.STIERGAERTEN.apiUrl) || '',   // steht in config.js
   email: 'hochlandrind.stiergaerten@gmail.com'   // Kontaktadresse im Fußbereich (anpassen)
 };
 /* Beispieldaten – nur sichtbar, solange apiUrl leer ist (Vorschau). Lamm-Preise: eure Liste; Rind/Schnaps: Platzhalter */
@@ -339,7 +340,7 @@ $('#form').addEventListener('submit', async e => {
   $('#dLines').innerHTML = '';
   $('#form').querySelectorAll('label').forEach(x => x.hidden = true);
   $('#dMsg').innerHTML = `<div class="ok"><strong style="font:700 22px 'Zilla Slab',serif">Danke, ${esc(d.name)}!</strong><br>
-    Eure Reservierung <strong>${esc(res.nr)}</strong> ist bei uns eingetragen. Eine Bestätigung ist unterwegs an <strong>${esc(d.email)}</strong>.${d.newsletter?' Für den Newsletter bekommt ihr zusätzlich eine Mail mit einem Bestätigungslink.':''}
+    Eure Reservierung <strong>${esc(res.nr)}</strong> ist bei uns eingetragen. Eine Bestätigung ist unterwegs an <strong>${esc(d.email)}</strong>.${d.newsletter?' Für den Newsletter bekommt ihr zusätzlich eine Mail mit einem Bestätigungslink (falls nicht, bitte im Spam-Ordner nachsehen).':''}
     ${res.preview?'<br><span class="note">Vorschau: Hier wurde nichts gespeichert.</span>':''}</div>`;
   $('#dActs').innerHTML = '<button type="button" class="btn" id="dDone">Fertig</button>';
   $('#dDone').addEventListener('click', () => location.reload());
@@ -358,7 +359,7 @@ $('#nlForm').addEventListener('submit', async e => {
   }
   btn.disabled = false;
   $('#nlMsg').innerHTML = res.ok
-    ? `<div class="nlmsg"><strong>Fast geschafft!</strong> Wir haben euch eine Mail an ${esc(d.email)} geschickt. Bitte bestätigt dort die Anmeldung über den Link.</div>`
+    ? `<div class="nlmsg"><strong>Fast geschafft!</strong> Wir haben euch eine Mail an ${esc(d.email)} geschickt. Bitte bestätigt dort die Anmeldung über den Link.<br><span style="font-size:14px;color:#5b6a5f">Keine Mail bekommen? Schaut bitte auch im Spam-Ordner nach und markiert sie als „Kein Spam“.</span></div>`
     : `<div class="nlmsg">${esc(res.error||'Etwas ist schiefgelaufen.')}</div>`;
   if(res.ok) $('#nlForm').querySelectorAll('input').forEach(i => { if(i.type==='checkbox') i.checked=false; else i.value=''; });
 });
