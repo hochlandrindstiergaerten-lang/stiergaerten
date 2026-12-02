@@ -223,7 +223,7 @@ S-01,schnaps,Aus unserem Streuobst,Brennerei-Erzeugnis · 40 % vol,,ab sofort,St
 /* ================================================================ */
 
 const CAT = {rind:['Rindfleisch','Vom schottischen Hochlandrind. Reifes, dunkles Fleisch mit feiner Marmorierung – im 10-kg-Paket, quer durchs Tier.'],
-  lamm:['Lammfleisch','Das Fleisch holst du bei uns am Hof ab. Den genauen Abholtermin geben wir dir noch bekannt – bezahlt wird bei der Abholung.'],
+  lamm:['Lammfleisch',''],
   schnaps:['Schnaps','Gebrannt aus dem Obst unserer Streuobstwiesen.']};
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -281,7 +281,7 @@ function render(){
   const html = cats.map(c => {
     const list = items.filter(x => x.kategorie==c); if(!list.length) return '';
     const groups = [...new Set(list.map(x => x.gruppe))];
-    return `<div class="cat"><h3>${CAT[c][0]}</h3><p>${CAT[c][1]}</p><div class="groups">${groups.map(g => {
+    return `<div class="cat"><h3>${CAT[c][0]}</h3>${CAT[c][1]?`<p>${CAT[c][1]}</p>`:''}<div class="groups">${groups.map(g => {
       const gi = list.filter(x => x.gruppe==g), h = gi.find(x => x.gruppe_info||x.abholung) || gi[0];
       return `<article class="card"><div class="ch"><div><h4>${esc(g)}</h4><span class="note">${esc(h.gruppe_info)}</span></div>
         <div class="when">${h.abholung?`Abholung <b>${esc(h.abholung)}</b>`:''}</div></div>
