@@ -194,7 +194,7 @@ function sende(r, abholung) {
     ordner().createFile(pdf);
     const opts = { name: HOF.name, htmlBody: mailHtml(r, abholung), attachments: [pdf] };
     if (HOF.antwortAn) opts.replyTo = HOF.antwortAn;
-    MailApp.sendEmail(r.kunde.email, `Eure Bestellung ist abholbereit – Rechnung ${r.renr}`, mailText(r, abholung), opts);
+    sendeMail(r.kunde.email, `Eure Bestellung ist abholbereit – Rechnung ${r.renr}`, mailText(r, abholung), opts);
     const sh = r.B.sh, h = r.B.h;
     r.zeilen.forEach(z => {
       sh.getRange(z.r, h.betrag + 1).setValue(z.betrag);
@@ -307,7 +307,7 @@ function abonnieren(d) {
   } finally { lock.releaseLock(); }
   if (!schonAktiv) {
     const link = ScriptApp.getService().getUrl() + '?action=bestaetigen&token=' + token;
-    MailApp.sendEmail(email, `Bitte Newsletter bestätigen – ${HOF.name}`,
+    sendeMail(email, `Bitte Newsletter bestätigen – ${HOF.name}`,
       `Hallo${name ? ' ' + name : ''},\n\nbitte bestätigt eure Anmeldung zum Newsletter von ${HOF.name} mit diesem Link:\n\n${link}\n\n` +
       `Wir schreiben euch nur, wenn es neue Ware zum Vorbestellen gibt. Abmelden geht jederzeit über den Link in jeder Mail.\n\n` +
       `Falls ihr euch nicht angemeldet habt, ignoriert diese Mail einfach.\n\nViele Grüße\n${HOF.inhaber}`, { name: HOF.name });
@@ -344,7 +344,7 @@ function newsletterSenden() {
   let gesendet = 0;
   abos.slice(0, rest).forEach(x => {
     const ab = ScriptApp.getService().getUrl() + '?action=abmelden&token=' + x.token;
-    try { MailApp.sendEmail(String(x.email), betreff, newsletterText(neu, x, ab), { name: HOF.name, htmlBody: newsletterHtml(neu, x, ab), replyTo: HOF.antwortAn || HOF.email }); gesendet++; }
+    try { sendeMail(String(x.email), betreff, newsletterText(neu, x, ab), { name: HOF.name, htmlBody: newsletterHtml(neu, x, ab), replyTo: HOF.antwortAn || HOF.email }); gesendet++; }
     catch (err) { console.error(err); }
   });
   const heute = new Date();
@@ -458,17 +458,25 @@ function angebote() {
     });
 }
 
+// Mails immer auch als HTML senden: Reine Text-Mails bricht Gmail sonst mitten im Satz um.
+function sendeMail(an, betreff, text, opts) {
+  opts = Object.assign({}, opts || {});
+  if (!opts.htmlBody) opts.htmlBody = '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1b2a21;max-width:560px">' +
+    esc(text).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#c8332b">$1</a>').replace(/\n/g, '<br>') + '</div>';
+  MailApp.sendEmail(an, betreff, text, opts);
+}
+
 function reservierungsMails(nr, name, email, tel, msg, zeilen, summe) {
   ladeEinstellungen();
   const liste = zeilen.map(z => `• ${z.anzahl} × ${z.artikel} – ${z.gruppe} – ca. ${eur(z.preis_ca)}`).join('\n');
   const opts = { name: HOF.name };
   if (HOF.antwortAn) opts.replyTo = HOF.antwortAn;
-  MailApp.sendEmail(email, `Eure Reservierung ${nr} – ${HOF.name}`,
+  sendeMail(email, `Eure Reservierung ${nr} – ${HOF.name}`,
     `Hallo ${name},\n\nvielen Dank für eure Reservierung! Folgendes haben wir für euch vorgemerkt:\n\n${liste}\n\n` +
     `Summe ca. ${eur(summe)} (abgerechnet wird nach tatsächlichem Gewicht, bezahlt bei Abholung).\n\n` +
     `Sobald alles fertig ist, schicken wir euch die Rechnung und den Abholtermin.\n\nViele Grüße\n${HOF.name}`, opts);
   const an = HOF.benachrichtigen || Session.getEffectiveUser().getEmail();
-  if (an) MailApp.sendEmail(an, `Neue Reservierung ${nr} von ${name}`,
+  if (an) sendeMail(an, `Neue Reservierung ${nr} von ${name}`,
     `${liste}\n\nSumme ca. ${eur(summe)}\n\nName: ${name}\nE-Mail: ${email}\nTelefon: ${tel}\nNachricht: ${msg}`);
 }
 
