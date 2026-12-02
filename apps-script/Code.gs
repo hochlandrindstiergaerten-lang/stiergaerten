@@ -194,7 +194,7 @@ function sende(r, abholung) {
     ordner().createFile(pdf);
     const opts = { name: HOF.name, htmlBody: mailHtml(r, abholung), attachments: [pdf] };
     if (HOF.antwortAn) opts.replyTo = HOF.antwortAn;
-    sendeMail(r.kunde.email, `Deine Bestellung ist abholbereit – Rechnung ${r.renr}`, mailText(r, abholung), opts);
+    sendeMail(r.kunde.email, `Deine Bestellung ist abholbereit – Abholung ${abholung}`, mailText(r, abholung), opts);
     const sh = r.B.sh, h = r.B.h;
     r.zeilen.forEach(z => {
       sh.getRange(z.r, h.betrag + 1).setValue(z.betrag);
