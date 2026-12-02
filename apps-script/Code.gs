@@ -194,7 +194,7 @@ function sende(r, abholung) {
     ordner().createFile(pdf);
     const opts = { name: HOF.name, htmlBody: mailHtml(r, abholung), attachments: [pdf] };
     if (HOF.antwortAn) opts.replyTo = HOF.antwortAn;
-    sendeMail(r.kunde.email, `Eure Bestellung ist abholbereit – Rechnung ${r.renr}`, mailText(r, abholung), opts);
+    sendeMail(r.kunde.email, `Deine Bestellung ist abholbereit – Rechnung ${r.renr}`, mailText(r, abholung), opts);
     const sh = r.B.sh, h = r.B.h;
     r.zeilen.forEach(z => {
       sh.getRange(z.r, h.betrag + 1).setValue(z.betrag);
@@ -242,12 +242,12 @@ function rechnungHtml(r, renr, datum, abholung) {
     <p class="klein">${e(HOF.steuerhinweis)}</p>
     <div class="box"><b>Abholung:</b> ${e(abholung)}<br>${e(HOF.abholort)}<br><br>${e(HOF.zahlung)}</div>
     ${bank}
-    <p>Vielen Dank für euren Einkauf!<br>${e(HOF.inhaber)}</p>
+    <p>Vielen Dank für deinen Einkauf!<br>${e(HOF.inhaber)}</p>
   </body></html>`;
 }
 
 function mailText(r, abholung) {
-  return `Hallo ${r.kunde.name},\n\neure Bestellung ${r.nr} ist fertig und kann abgeholt werden!\n\n` +
+  return `Hallo ${r.kunde.name},\n\ndeine Bestellung ${r.nr} ist fertig und kann abgeholt werden!\n\n` +
     r.zeilen.map(z => `• ${z.anzahl} × ${z.artikel}${z.proKg ? ` – ${kgFmt(z.kg)}` : ''} – ${eur(z.betrag)}`).join('\n') +
     `\n\nGesamt: ${eur(r.summe)} (inkl. Umsatzsteuer nach § 24 UStG)\n\nAbholung: ${abholung}\n${HOF.abholort}\n\n${HOF.zahlung}\n\nDie Rechnung ${r.renr} hängt als PDF an.\n\nViele Grüße\n${HOF.inhaber}\n${HOF.name}`;
 }
@@ -255,7 +255,7 @@ function mailText(r, abholung) {
 function mailHtml(r, abholung) {
   const e = esc;
   return `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1b2a21;max-width:560px">
-    <p>Hallo ${e(r.kunde.name)},</p><p><b>eure Bestellung ${e(r.nr)} ist fertig und kann abgeholt werden!</b></p>
+    <p>Hallo ${e(r.kunde.name)},</p><p><b>deine Bestellung ${e(r.nr)} ist fertig und kann abgeholt werden!</b></p>
     <table style="border-collapse:collapse;width:100%">${r.zeilen.map(z => `<tr><td style="padding:4px 0;border-bottom:1px solid #eee">${z.anzahl} × ${e(z.artikel)}${z.proKg ? ` <span style="color:#5b6a5f">(${kgFmt(z.kg)})</span>` : ''}</td>
       <td style="text-align:right;white-space:nowrap;border-bottom:1px solid #eee">${eur(z.betrag)}</td></tr>`).join('')}
       <tr><td style="padding:6px 0"><b>Gesamt</b> <span style="color:#5b6a5f;font-size:13px">inkl. USt.</span></td><td style="text-align:right"><b>${eur(r.summe)}</b></td></tr></table>
@@ -308,9 +308,9 @@ function abonnieren(d) {
   if (!schonAktiv) {
     const link = HOF.webseite + 'newsletter.html?aktion=bestaetigen&token=' + token;
     sendeMail(email, `Bitte Newsletter bestätigen – ${HOF.name}`,
-      `Hallo${name ? ' ' + name : ''},\n\nbitte bestätigt eure Anmeldung zum Newsletter von ${HOF.name} mit diesem Link:\n\n${link}\n\n` +
-      `Wir schreiben euch nur, wenn es neue Ware zum Vorbestellen gibt. Abmelden geht jederzeit über den Link in jeder Mail.\n\n` +
-      `Falls ihr euch nicht angemeldet habt, ignoriert diese Mail einfach.\n\nViele Grüße\n${HOF.inhaber}`, { name: HOF.name });
+      `Hallo${name ? ' ' + name : ''},\n\nbitte bestätige deine Anmeldung zum Newsletter von ${HOF.name} mit diesem Link:\n\n${link}\n\n` +
+      `Wir schreiben dir nur, wenn es neue Ware zum Vorbestellen gibt. Abmelden geht jederzeit über den Link in jeder Mail.\n\n` +
+      `Falls du dich nicht angemeldet hast, ignoriere diese Mail einfach.\n\nViele Grüße\n${HOF.inhaber}`, { name: HOF.name });
   }
   return { ok: true };
 }
@@ -377,7 +377,7 @@ function newsletterHtml(neu, x, ab) {
         <td style="text-align:right;white-space:nowrap;border-bottom:1px solid #eee;color:#3d7a52;font-size:13px;padding-left:10px">noch ${a.frei}</td></tr>`).join('')}</table>`).join('')}
     <p style="margin:24px 0"><a href="${e(HOF.webseite)}" style="background:#c8332b;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold">Jetzt reservieren</a></p>
     <p>Viele Grüße<br>${e(HOF.inhaber)}<br>${e(HOF.name)}</p>
-    <p style="font-size:12px;color:#5b6a5f">Ihr bekommt diese Mail, weil ihr den Newsletter von ${e(HOF.name)} abonniert habt. <a href="${e(ab)}" style="color:#5b6a5f">Abmelden</a></p></div>`;
+    <p style="font-size:12px;color:#5b6a5f">Du bekommst diese Mail, weil du den Newsletter von ${e(HOF.name)} abonniert hast. <a href="${e(ab)}" style="color:#5b6a5f">Abmelden</a></p></div>`;
 }
 
 function seite(text) {
@@ -391,8 +391,8 @@ function doGet(e) {
   const p = (e && e.parameter) || {};
   if (p.format === 'json' && (p.action === 'bestaetigen' || p.action === 'abmelden'))
     return json({ ok: aboStatus(p.token, p.action === 'bestaetigen' ? 'aktiv' : 'abgemeldet') });
-  if (p.action === 'bestaetigen') return seite(aboStatus(p.token, 'aktiv') ? 'Danke! Euer Newsletter-Abo ist bestätigt. Wir melden uns, sobald es wieder etwas Neues gibt.' : 'Dieser Link ist ungültig oder schon verwendet.');
-  if (p.action === 'abmelden') return seite(aboStatus(p.token, 'abgemeldet') ? 'Ihr seid vom Newsletter abgemeldet und bekommt keine Mails mehr von uns.' : 'Dieser Link ist ungültig.');
+  if (p.action === 'bestaetigen') return seite(aboStatus(p.token, 'aktiv') ? 'Danke! Dein Newsletter-Abo ist bestätigt. Wir melden uns, sobald es wieder etwas Neues gibt.' : 'Dieser Link ist ungültig oder schon verwendet.');
+  if (p.action === 'abmelden') return seite(aboStatus(p.token, 'abgemeldet') ? 'Du bist vom Newsletter abgemeldet und bekommst keine Mails mehr von uns.' : 'Dieser Link ist ungültig.');
   return json({ ok: true, items: angebote() });
 }
 
@@ -473,10 +473,10 @@ function reservierungsMails(nr, name, email, tel, msg, zeilen, summe) {
   const liste = zeilen.map(z => `• ${z.anzahl} × ${z.artikel} – ${z.gruppe} – ca. ${eur(z.preis_ca)}`).join('\n');
   const opts = { name: HOF.name };
   if (HOF.antwortAn) opts.replyTo = HOF.antwortAn;
-  sendeMail(email, `Eure Reservierung ${nr} – ${HOF.name}`,
-    `Hallo ${name},\n\nvielen Dank für eure Reservierung! Folgendes haben wir für euch vorgemerkt:\n\n${liste}\n\n` +
+  sendeMail(email, `Deine Reservierung ${nr} – ${HOF.name}`,
+    `Hallo ${name},\n\nvielen Dank für deine Reservierung! Folgendes haben wir für dich vorgemerkt:\n\n${liste}\n\n` +
     `Summe ca. ${eur(summe)} (abgerechnet wird nach tatsächlichem Gewicht, bezahlt bei Abholung).\n\n` +
-    `Sobald alles fertig ist, schicken wir euch die Rechnung und den Abholtermin.\n\nViele Grüße\n${HOF.name}`, opts);
+    `Sobald alles fertig ist, schicken wir dir die Rechnung und den Abholtermin.\n\nViele Grüße\n${HOF.name}`, opts);
   const an = HOF.benachrichtigen || Session.getEffectiveUser().getEmail();
   if (an) sendeMail(an, `Neue Reservierung ${nr} von ${name}`,
     `${liste}\n\nSumme ca. ${eur(summe)}\n\nName: ${name}\nE-Mail: ${email}\nTelefon: ${tel}\nNachricht: ${msg}`);

@@ -38,19 +38,19 @@ footer{font-size:14px;text-align:center;padding:16px}footer a{color:inherit}
   const q = new URLSearchParams(location.search);
   const aktion = q.get('aktion'), token = q.get('token') || '';
   const T = {
-    bestaetigen: ['Danke, ihr seid dabei!', 'Euer Newsletter-Abo ist bestätigt. Wir melden uns, sobald es wieder Fleisch oder Schnaps zum Vorbestellen gibt.'],
-    abmelden: ['Ihr seid abgemeldet', 'Ihr bekommt keinen Newsletter mehr von uns. Schade – ihr könnt euch jederzeit wieder auf unserer Seite anmelden.']
+    bestaetigen: ['Danke, du bist dabei!', 'Dein Newsletter-Abo ist bestätigt. Wir melden uns, sobald es wieder Fleisch oder Schnaps zum Vorbestellen gibt.'],
+    abmelden: ['Du bist abgemeldet', 'Du bekommst keinen Newsletter mehr von uns. Schade – du kannst dich jederzeit wieder auf unserer Seite anmelden.']
   };
   const fehler = (m) => { document.getElementById('t').textContent = 'Das hat nicht geklappt'; document.getElementById('m').textContent = m; };
   const fertig = () => document.getElementById('spin').remove();
   const api = window.STIERGAERTEN && window.STIERGAERTEN.apiUrl;
-  if (!T[aktion] || !token || !api) { fertig(); fehler('Dieser Link ist unvollständig. Bitte öffnet ihn direkt aus der E-Mail.'); }
+  if (!T[aktion] || !token || !api) { fertig(); fehler('Dieser Link ist unvollständig. Bitte öffne ihn direkt aus der E-Mail.'); }
   else {
     fetch(api + '?format=json&action=' + encodeURIComponent(aktion) + '&token=' + encodeURIComponent(token))
       .then(r => r.json())
       .then(j => { fertig(); if (j.ok) { document.getElementById('t').textContent = T[aktion][0]; document.getElementById('m').textContent = T[aktion][1]; }
-                   else fehler(aktion === 'bestaetigen' ? 'Dieser Link ist ungültig oder ihr habt euch inzwischen abgemeldet. Meldet euch einfach neu an.' : 'Dieser Link ist ungültig.'); })
-      .catch(() => { fertig(); fehler('Die Verbindung hat nicht geklappt. Bitte versucht es gleich noch einmal.'); });
+                   else fehler(aktion === 'bestaetigen' ? 'Dieser Link ist ungültig oder du hast dich inzwischen abgemeldet. Melde dich einfach neu an.' : 'Dieser Link ist ungültig.'); })
+      .catch(() => { fertig(); fehler('Die Verbindung hat nicht geklappt. Bitte versuch es gleich noch einmal.'); });
   }
 }
 </script>

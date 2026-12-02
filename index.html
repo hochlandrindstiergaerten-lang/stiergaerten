@@ -115,7 +115,7 @@ pre{white-space:pre-wrap;font-size:14px;background:var(--bg);padding:12px;border
 <header class="hero band" id="top"><div class="wrap">
   <div>
     <h1>Fleisch von Tieren, die wir kennen.</h1>
-    <p>Unsere schottischen Hochlandrinder und Walliser Schwarznasenschafe wachsen langsam auf der Weide auf – an Hängen und Streuobstwiesen rund um Autenweiler. Was wir schlachten, könnt ihr hier vorbestellen und bei uns am Hof abholen.</p>
+    <p>Unsere schottischen Hochlandrinder und Walliser Schwarznasenschafe wachsen langsam auf der Weide auf – an Hängen und Streuobstwiesen rund um Autenweiler. Was wir schlachten, kannst du hier vorbestellen und bei uns am Hof abholen.</p>
     <a class="cta" href="#angebote">Zu den Angeboten</a>
   </div>
   <img class="logo" src="logo.png" alt="Logo Hof Stiergärten: Hochlandrind und Walliser Schwarznasenschaf">
@@ -147,7 +147,7 @@ pre{white-space:pre-wrap;font-size:14px;background:var(--bg);padding:12px;border
 <section class="band nl" id="newsletter"><div class="wrap">
   <div>
     <h2>Nichts mehr verpassen</h2>
-    <p>Abonniert unseren Newsletter: Sobald wir neues Fleisch oder Schnaps zum Vorbestellen einstellen, bekommt ihr eine kurze Mail. Nicht öfter.</p>
+    <p>Abonniere unseren Newsletter: Sobald wir neues Fleisch oder Schnaps zum Vorbestellen einstellen, bekommst du eine kurze Mail. Nicht öfter.</p>
   </div>
   <form class="nlf" id="nlForm">
     <div class="row2">
@@ -165,8 +165,8 @@ pre{white-space:pre-wrap;font-size:14px;background:var(--bg);padding:12px;border
   <h2 style="margin-bottom:8px">Häufige Fragen</h2>
   <details><summary>Was ist in einem Rindfleisch-Paket?</summary><p>Ein Querschnitt durch das ganze Tier, rund 10 kg: Braten, Gulasch, Steaks, Rouladen, Suppenfleisch und Hackfleisch – küchenfertig portioniert und vakuumverpackt. Ideal für die Gefriertruhe.</p></details>
   <details><summary>Warum steht beim Preis „ca.“?</summary><p>Jedes Stück ist ein bisschen anders. Abgerechnet wird nach dem tatsächlichen Gewicht zum angegebenen Kilopreis.</p></details>
-  <details><summary>Ist die Reservierung verbindlich?</summary><p>Direkt nach dem Absenden bekommt ihr eine Bestätigung per E-Mail. Ab dann legen wir die Stücke für euch zurück – bitte sagt uns Bescheid, falls etwas dazwischenkommt.</p></details>
-  <details><summary>Wann und wo hole ich ab?</summary><p>Bei uns am Hof in Autenweiler. Den genauen Abholtermin schicken wir euch, sobald das Fleisch fertig ist. Bezahlt wird bei Abholung.</p></details>
+  <details><summary>Ist die Reservierung verbindlich?</summary><p>Direkt nach dem Absenden bekommst du eine Bestätigung per E-Mail. Ab dann legen wir die Stücke für dich zurück – bitte sag uns Bescheid, falls etwas dazwischenkommt.</p></details>
+  <details><summary>Wann und wo hole ich ab?</summary><p>Bei uns am Hof in Autenweiler. Den genauen Abholtermin schicken wir dir, sobald das Fleisch fertig ist. Bezahlt wird bei Abholung.</p></details>
   <details><summary>Schnaps – gibt es etwas zu beachten?</summary><p>Alkohol geben wir nur an Personen ab 18 Jahren ab.</p></details>
 </div></section>
 </main>
@@ -183,7 +183,7 @@ pre{white-space:pre-wrap;font-size:14px;background:var(--bg);padding:12px;border
 </div></div>
 
 <dialog id="dlg"><form class="dlg" id="form">
-  <h2 style="font-size:28px">Eure Reservierung</h2>
+  <h2 style="font-size:28px">Deine Reservierung</h2>
   <ul class="lines" id="dLines"></ul>
   <label>Name<input id="fName" required autocomplete="name"></label>
   <div class="row">
@@ -207,7 +207,7 @@ const CONFIG = {
   apiUrl: (window.STIERGAERTEN && window.STIERGAERTEN.apiUrl) || '',   // steht in config.js
   email: 'hochlandrind.stiergaerten@gmail.com'   // Kontaktadresse im Fußbereich (anpassen)
 };
-/* Beispieldaten – nur sichtbar, solange apiUrl leer ist (Vorschau). Lamm-Preise: eure Liste; Rind/Schnaps: Platzhalter */
+/* Beispieldaten – nur sichtbar, solange apiUrl leer ist (Vorschau). Lamm-Preise: Liste vom Hof; Rind/Schnaps: Platzhalter */
 const DEMO = `id,kategorie,gruppe,gruppe_info,schlachtung,abholung,artikel,einheit,gewicht_kg,preis,preis_je,anzahl_gesamt,anzahl_vergeben,aktiv
 R-01,rind,Ochse „Bruno“,Hochlandrind · 3 Jahre,Februar 2027,ab Ende Februar,Mischpaket,Paket ca. 10 kg,10,19.50,kg,16,9,ja
 R-02,rind,Färse „Mira“,Hochlandrind · 30 Monate,April 2027,ab Ende April,Mischpaket,Paket ca. 10 kg,10,19.50,kg,16,2,ja
@@ -223,7 +223,7 @@ S-01,schnaps,Aus unserem Streuobst,Brennerei-Erzeugnis · 40 % vol,,ab sofort,St
 /* ================================================================ */
 
 const CAT = {rind:['Rindfleisch','Vom schottischen Hochlandrind. Reifes, dunkles Fleisch mit feiner Marmorierung – im 10-kg-Paket, quer durchs Tier.'],
-  lamm:['Lammfleisch','Von unseren eigenen Schafen. Sucht euch einzelne Stücke aus – so viel oder so wenig ihr wollt.'],
+  lamm:['Lammfleisch','Von unseren eigenen Schafen. Such dir einzelne Stücke aus – so viel oder so wenig du willst.'],
   schnaps:['Schnaps','Gebrannt aus dem Obst unserer Streuobstwiesen.']};
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -251,7 +251,7 @@ async function load(){
   let raw = null;
   if(CONFIG.apiUrl){
     try{ const r = await fetch(CONFIG.apiUrl); const j = await r.json(); if(j.ok) raw = j.items; }catch(e){}
-    if(!raw){ $('#list').innerHTML = '<div class="empty">Die Angebote konnten gerade nicht geladen werden. Bitte versucht es gleich noch einmal.</div>'; return; }
+    if(!raw){ $('#list').innerHTML = '<div class="empty">Die Angebote konnten gerade nicht geladen werden. Bitte versuch es gleich noch einmal.</div>'; return; }
   }
   if(!raw) raw = csv(DEMO).filter(x => !/^(nein|no|0|false)$/i.test(x.aktiv||'ja')).map(x => ({...x,
     gesamt:num(x.anzahl_gesamt), frei:Math.max(0, num(x.anzahl_gesamt) - num(x.anzahl_vergeben))}));
@@ -286,7 +286,7 @@ function render(){
       return `<article class="card"><div class="ch"><div><h4>${esc(g)}</h4><span class="note">${esc(h.gruppe_info)}</span></div>
         <div class="when">${h.schlachtung?`Schlachtung <b>${esc(h.schlachtung)}</b><br>`:''}${h.abholung?`Abholung <b>${esc(h.abholung)}</b>`:''}</div></div>
         ${gi.map(itemHtml).join('')}</article>`; }).join('')}</div></div>`; }).join('');
-  $('#list').innerHTML = html || '<div class="empty">Gerade ist hier nichts eingestellt. Schaut bald wieder vorbei!</div>';
+  $('#list').innerHTML = html || '<div class="empty">Gerade ist hier nichts eingestellt. Schau bald wieder vorbei!</div>';
   updateCart();
 }
 
@@ -328,7 +328,7 @@ $('#form').addEventListener('submit', async e => {
   let res;
   if(CONFIG.apiUrl){
     try{ const r = await fetch(CONFIG.apiUrl, {method:'POST', body:JSON.stringify(d)}); res = await r.json(); }
-    catch(err){ res = {ok:false, error:'Die Verbindung hat nicht geklappt. Bitte versucht es noch einmal.'}; }
+    catch(err){ res = {ok:false, error:'Die Verbindung hat nicht geklappt. Bitte versuch es noch einmal.'}; }
   } else {
     res = {ok:true, nr:'VORSCHAU', preview:true};
   }
@@ -340,7 +340,7 @@ $('#form').addEventListener('submit', async e => {
   $('#dLines').innerHTML = '';
   $('#form').querySelectorAll('label').forEach(x => x.hidden = true);
   $('#dMsg').innerHTML = `<div class="ok"><strong style="font:700 22px 'Zilla Slab',serif">Danke, ${esc(d.name)}!</strong><br>
-    Eure Reservierung <strong>${esc(res.nr)}</strong> ist bei uns eingetragen. Eine Bestätigung ist unterwegs an <strong>${esc(d.email)}</strong>.${d.newsletter?' Für den Newsletter bekommt ihr zusätzlich eine Mail mit einem Bestätigungslink (falls nicht, bitte im Spam-Ordner nachsehen).':''}
+    Deine Reservierung <strong>${esc(res.nr)}</strong> ist bei uns eingetragen. Eine Bestätigung ist unterwegs an <strong>${esc(d.email)}</strong>.${d.newsletter?' Für den Newsletter bekommst du zusätzlich eine Mail mit einem Bestätigungslink (falls nicht, bitte im Spam-Ordner nachsehen).':''}
     ${res.preview?'<br><span class="note">Vorschau: Hier wurde nichts gespeichert.</span>':''}</div>`;
   $('#dActs').innerHTML = '<button type="button" class="btn" id="dDone">Fertig</button>';
   $('#dDone').addEventListener('click', () => location.reload());
@@ -355,11 +355,11 @@ $('#nlForm').addEventListener('submit', async e => {
   let res = {ok:true};
   if(CONFIG.apiUrl){
     try{ const r = await fetch(CONFIG.apiUrl, {method:'POST', body:JSON.stringify(d)}); res = await r.json(); }
-    catch(err){ res = {ok:false, error:'Die Verbindung hat nicht geklappt. Bitte versucht es noch einmal.'}; }
+    catch(err){ res = {ok:false, error:'Die Verbindung hat nicht geklappt. Bitte versuch es noch einmal.'}; }
   }
   btn.disabled = false;
   $('#nlMsg').innerHTML = res.ok
-    ? `<div class="nlmsg"><strong>Fast geschafft!</strong> Wir haben euch eine Mail an ${esc(d.email)} geschickt. Bitte bestätigt dort die Anmeldung über den Link.<br><span style="font-size:14px;color:#5b6a5f">Keine Mail bekommen? Schaut bitte auch im Spam-Ordner nach und markiert sie als „Kein Spam“.</span></div>`
+    ? `<div class="nlmsg"><strong>Fast geschafft!</strong> Wir haben dir eine Mail an ${esc(d.email)} geschickt. Bitte bestätige dort die Anmeldung über den Link.<br><span style="font-size:14px;color:#5b6a5f">Keine Mail bekommen? Schau bitte auch im Spam-Ordner nach und markiere sie als „Kein Spam“.</span></div>`
     : `<div class="nlmsg">${esc(res.error||'Etwas ist schiefgelaufen.')}</div>`;
   if(res.ok) $('#nlForm').querySelectorAll('input').forEach(i => { if(i.type==='checkbox') i.checked=false; else i.value=''; });
 });
