@@ -8,6 +8,11 @@
 <link rel="icon" href="logo.png">
 <link rel="stylesheet" href="fonts/fonts.css">
 <script src="config.js"></script>
+<script>
+// Angebote sofort beim Öffnen anfragen, noch bevor der Rest der Seite geladen ist
+window.ANGEBOTE = (window.STIERGAERTEN && window.STIERGAERTEN.apiUrl)
+  ? fetch(window.STIERGAERTEN.apiUrl).then(r => r.json()).catch(() => null) : Promise.resolve(null);
+</script>
 <style>
 /* VOICE: warm, ehrlich, bäuerlich – Hoftafel statt Onlineshop
    IDEA: die Kreidetafel am Hoftor: was gerade da ist, was es kostet, wie viel noch übrig ist
@@ -252,18 +257,37 @@ $('#mail').textContent = CONFIG.email; $('#mail').href = 'mailto:' + CONFIG.emai
 
 const unitPrice = x => x.preis_je.toLowerCase()=='kg' && x.kg ? x.preis*x.kg : x.preis;
 
-async function load(){
-  let raw = null;
-  if(CONFIG.apiUrl){
-    try{ const r = await fetch(CONFIG.apiUrl); const j = await r.json(); if(j.ok) raw = j.items; }catch(e){}
-    if(!raw){ $('#list').innerHTML = '<div class="empty">Die Angebote konnten gerade nicht geladen werden. Bitte versuch es gleich noch einmal.</div>'; return; }
-  }
-  if(!raw) raw = csv(DEMO).filter(x => !/^(nein|no|0|false)$/i.test(x.aktiv||'ja')).map(x => ({...x,
-    gesamt:num(x.anzahl_gesamt), frei:Math.max(0, num(x.anzahl_gesamt) - num(x.anzahl_vergeben))}));
+function uebernehme(raw, stand){
   items = raw.map(x => ({...x, id:String(x.id), preis:num(x.preis), kg:num(x.gewicht_kg), preis_je:String(x.preis_je||'Stück'), gesamt:num(x.gesamt), frei:num(x.frei)}));
   for(const id in cart){ const x = items.find(i => i.id==id); cart[id] = x ? Math.min(cart[id], x.frei) : 0; }
-  $('#stand').textContent = CONFIG.apiUrl ? 'Stand: ' + new Date().toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'}) : 'Vorschau mit Beispieldaten';
+  $('#stand').textContent = stand;
   render();
+}
+
+async function load(erneut){
+  if(!CONFIG.apiUrl){
+    uebernehme(csv(DEMO).filter(x => !/^(nein|no|0|false)$/i.test(x.aktiv||'ja')).map(x => ({...x,
+      gesamt:num(x.anzahl_gesamt), frei:Math.max(0, num(x.anzahl_gesamt) - num(x.anzahl_vergeben))})), 'Vorschau mit Beispieldaten');
+    return;
+  }
+  // 1. Sofort den letzten bekannten Stand aus dem Browser zeigen (falls vorhanden, max. 3 Tage alt)
+  let alt = null;
+  if(!erneut){
+    try{ alt = JSON.parse(localStorage.getItem('stg_angebote')||'null'); }catch(e){}
+    if(alt && Date.now() - alt.t < 3*864e5 && Array.isArray(alt.items)) uebernehme(alt.items, 'Wird aktualisiert …');
+    else alt = null;
+  }
+  // 2. Aktuellen Stand holen (die Anfrage läuft schon seit dem Seitenstart)
+  let j = null;
+  try{ j = erneut ? await fetch(CONFIG.apiUrl).then(r => r.json()) : await window.ANGEBOTE; }catch(e){}
+  if(j && j.ok){
+    try{ localStorage.setItem('stg_angebote', JSON.stringify({t:Date.now(), items:j.items})); }catch(e){}
+    uebernehme(j.items, 'Stand: ' + new Date().toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'}));
+  } else if(!alt){
+    $('#list').innerHTML = '<div class="empty">Die Angebote konnten gerade nicht geladen werden. Bitte versuch es gleich noch einmal.</div>';
+  } else {
+    $('#stand').textContent = 'Stand konnte nicht aktualisiert werden';
+  }
 }
 
 function itemHtml(x){
@@ -342,7 +366,7 @@ $('#form').addEventListener('submit', async e => {
   send.textContent = 'Reservierung senden';
   if(!res.ok){
     $('#dMsg').innerHTML = `<div class="ok" style="background:light-dark(#fbe9e7,#3a1f1c)">${esc(res.error||'Etwas ist schiefgelaufen.')}</div>`;
-    send.disabled = false; load(); return;
+    send.disabled = false; load(true); return;
   }
   $('#dLines').innerHTML = '';
   $('#form').querySelectorAll('label').forEach(x => x.hidden = true);
@@ -352,7 +376,7 @@ $('#form').addEventListener('submit', async e => {
   $('#dActs').innerHTML = '<button type="button" class="btn" id="dDone">Fertig</button>';
   $('#dDone').addEventListener('click', () => location.reload());
   for(const k in cart) delete cart[k];
-  if(CONFIG.apiUrl) load(); else render();
+  if(CONFIG.apiUrl) load(true); else render();
 });
 
 $('#nlForm').addEventListener('submit', async e => {
