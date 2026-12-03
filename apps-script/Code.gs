@@ -34,6 +34,8 @@ const BLATT_ANGEBOTE = 'Angebote';
 const BLATT_BESTELLUNGEN = 'Bestellungen';
 const BLATT_NEWSLETTER = 'Newsletter';
 const BLATT_EINSTELLUNGEN = 'Einstellungen';
+const BLATT_STATISTIK = 'Statistik';
+const SPALTEN_STATISTIK = ['datum', 'seitenaufrufe', 'reservierungen', 'newsletter_anmeldungen'];
 // Private Angaben stehen nur im Blatt "Einstellungen" der Tabelle – nie im Code (der liegt öffentlich auf GitHub).
 const EINSTELLUNGEN = [
   ['steuernummer', '', 'Steuernummer vom Finanzamt (Pflicht auf Rechnungen über 250 € brutto)'],
@@ -83,6 +85,11 @@ function setup() {
   n.setFrozenRows(1); n.getRange(1, 1, 1, n.getLastColumn()).setFontWeight('bold').setBackground('#e9c77b');
   const hn = kopf(n);
   n.getRange(2, hn.status + 1, Math.max(1, n.getMaxRows() - 1), 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['offen', 'aktiv', 'abgemeldet'], true).build());
+
+  const st = blatt(BLATT_STATISTIK);
+  if (st.getLastRow() === 0) st.appendRow(SPALTEN_STATISTIK);
+  st.setFrozenRows(1); st.getRange(1, 1, 1, SPALTEN_STATISTIK.length).setFontWeight('bold').setBackground('#e9c77b');
+  st.getRange('A:A').setNumberFormat('@');
 
   const es = blatt(BLATT_EINSTELLUNGEN);
   if (es.getLastRow() === 0) es.appendRow(['schluessel', 'wert', 'beschreibung']);
@@ -290,7 +297,7 @@ function abonnieren(d) {
   const email = clean(d.email, 150).toLowerCase(), name = clean(d.name, 100);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'Bitte eine gültige E-Mail-Adresse angeben.' };
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
-  let token, schonAktiv = false;
+  let token, schonAktiv = false, neuAngemeldet = false;
   try {
     const sh = blatt(BLATT_NEWSLETTER), h = kopf(sh), v = sh.getDataRange().getValues();
     const i = v.findIndex((r, k) => k > 0 && String(r[h.email]).toLowerCase() === email);
@@ -303,8 +310,10 @@ function abonnieren(d) {
       const r = new Array(sh.getLastColumn()).fill('');
       Object.entries({ email, name, status: 'offen', angemeldet_am: new Date(), token }).forEach(([k, x]) => r[h[k]] = x);
       sh.appendRow(r);
+      neuAngemeldet = true;
     }
   } finally { lock.releaseLock(); }
+  if (neuAngemeldet) zaehle('newsletter_anmeldungen');
   if (!schonAktiv) {
     const link = HOF.webseite + 'newsletter.html?aktion=bestaetigen&token=' + token;
     sendeMail(email, `Bitte Newsletter bestätigen – ${HOF.name}`,
@@ -393,6 +402,7 @@ function doGet(e) {
     return json({ ok: aboStatus(p.token, p.action === 'bestaetigen' ? 'aktiv' : 'abgemeldet') });
   if (p.action === 'bestaetigen') return seite(aboStatus(p.token, 'aktiv') ? 'Danke! Dein Newsletter-Abo ist bestätigt. Wir melden uns, sobald es wieder etwas Neues gibt.' : 'Dieser Link ist ungültig oder schon verwendet.');
   if (p.action === 'abmelden') return seite(aboStatus(p.token, 'abgemeldet') ? 'Du bist vom Newsletter abgemeldet und bekommst keine Mails mehr von uns.' : 'Dieser Link ist ungültig.');
+  zaehle('seitenaufrufe');
   return json({ ok: true, items: angebote() });
 }
 
@@ -437,6 +447,7 @@ function doPost(e) {
 
   try { reservierungsMails(nr, name, email, tel, msg, zeilen, summe); } catch (err) { console.error(err); }
   if (d.newsletter === true) { try { abonnieren({ email, name }); } catch (err) { console.error(err); } }
+  zaehle('reservierungen');
   return json({ ok: true, nr: nr, summe: summe });
 }
 
@@ -480,6 +491,27 @@ function reservierungsMails(nr, name, email, tel, msg, zeilen, summe) {
   const an = HOF.benachrichtigen || Session.getEffectiveUser().getEmail();
   if (an) sendeMail(an, `Neue Reservierung ${nr} von ${name}`,
     `${liste}\n\nSumme ca. ${eur(summe)}\n\nName: ${name}\nE-Mail: ${email}\nTelefon: ${tel}\nNachricht: ${msg}`);
+}
+
+/* ======================= Statistik: Zähler pro Tag ======================= */
+// Zählt ohne Cookies und ohne personenbezogene Daten nur die Anzahl pro Tag.
+function zaehle(spalte) {
+  try {
+    const sh = SpreadsheetApp.getActive().getSheetByName(BLATT_STATISTIK);
+    if (!sh) return;                                   // erst nach "setup" aktiv
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) return;                   // bei Andrang lieber nicht zählen als warten
+    try {
+      const h = kopf(sh), heute = Utilities.formatDate(new Date(), 'Europe/Berlin', 'dd.MM.yyyy');
+      let zeile = sh.getLastRow();
+      if (zeile < 2 || String(sh.getRange(zeile, h.datum + 1).getValue()) !== heute) {
+        const neu = new Array(sh.getLastColumn()).fill(0); neu[h.datum] = heute;
+        sh.appendRow(neu); zeile = sh.getLastRow();
+      }
+      const c = sh.getRange(zeile, h[spalte] + 1);
+      c.setValue((Number(c.getValue()) || 0) + 1);
+    } finally { lock.releaseLock(); }
+  } catch (err) { console.error(err); }
 }
 
 /* ======================= Einstellungen aus der Tabelle ======================= */
