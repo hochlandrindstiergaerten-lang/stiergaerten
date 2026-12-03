@@ -90,6 +90,8 @@ function setup() {
   if (st.getLastRow() === 0) st.appendRow(SPALTEN_STATISTIK);
   st.setFrozenRows(1); st.getRange(1, 1, 1, SPALTEN_STATISTIK.length).setFontWeight('bold').setBackground('#e9c77b');
   st.getRange('A:A').setNumberFormat('@');
+  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'statistikSchreiben'))
+    ScriptApp.newTrigger('statistikSchreiben').timeBased().everyHours(1).create();
 
   const es = blatt(BLATT_EINSTELLUNGEN);
   if (es.getLastRow() === 0) es.appendRow(['schluessel', 'wert', 'beschreibung']);
@@ -114,6 +116,11 @@ function setup() {
   ss.setActiveSheet(b);
 }
 
+/* ======================= Änderungen in der Tabelle sofort auf der Seite ======================= */
+function onEdit() {
+  try { CacheService.getScriptCache().remove('angebote'); } catch (err) {}
+}
+
 /* ======================= Menü in der Tabelle ======================= */
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Stiergärten')
@@ -122,6 +129,7 @@ function onOpen() {
     .addItem('Alle fertig gewogenen Bestellungen abrechnen…', 'rechnungAlle')
     .addSeparator()
     .addItem('Newsletter: neue Angebote verschicken…', 'newsletterSenden')
+    .addItem('Statistik jetzt aktualisieren', 'statistikSchreiben')
     .addSeparator()
     .addItem('Tabelle einrichten / aktualisieren', 'setup')
     .addToUi();
@@ -403,7 +411,10 @@ function doGet(e) {
   if (p.action === 'bestaetigen') return seite(aboStatus(p.token, 'aktiv') ? 'Danke! Dein Newsletter-Abo ist bestätigt. Wir melden uns, sobald es wieder etwas Neues gibt.' : 'Dieser Link ist ungültig oder schon verwendet.');
   if (p.action === 'abmelden') return seite(aboStatus(p.token, 'abgemeldet') ? 'Du bist vom Newsletter abgemeldet und bekommst keine Mails mehr von uns.' : 'Dieser Link ist ungültig.');
   zaehle('seitenaufrufe');
-  return json({ ok: true, items: angebote() });
+  const cache = CacheService.getScriptCache();
+  let out = cache.get('angebote');
+  if (!out) { out = JSON.stringify({ ok: true, items: angebote() }); try { cache.put('angebote', out, 30); } catch (err) {} }
+  return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
 }
 
 /* ======================= Webseite: Reservierung senden ======================= */
@@ -447,6 +458,7 @@ function doPost(e) {
 
   try { reservierungsMails(nr, name, email, tel, msg, zeilen, summe); } catch (err) { console.error(err); }
   if (d.newsletter === true) { try { abonnieren({ email, name }); } catch (err) { console.error(err); } }
+  try { CacheService.getScriptCache().remove('angebote'); } catch (err) {}
   zaehle('reservierungen');
   return json({ ok: true, nr: nr, summe: summe });
 }
@@ -495,23 +507,33 @@ function reservierungsMails(nr, name, email, tel, msg, zeilen, summe) {
 
 /* ======================= Statistik: Zähler pro Tag ======================= */
 // Zählt ohne Cookies und ohne personenbezogene Daten nur die Anzahl pro Tag.
+// Schnell: zählt im Hintergrundspeicher des Scripts; ins Blatt "Statistik" wird stündlich geschrieben.
 function zaehle(spalte) {
   try {
-    const sh = SpreadsheetApp.getActive().getSheetByName(BLATT_STATISTIK);
-    if (!sh) return;                                   // erst nach "setup" aktiv
-    const lock = LockService.getScriptLock();
-    if (!lock.tryLock(5000)) return;                   // bei Andrang lieber nicht zählen als warten
-    try {
-      const h = kopf(sh), heute = Utilities.formatDate(new Date(), 'Europe/Berlin', 'dd.MM.yyyy');
-      let zeile = sh.getLastRow();
-      if (zeile < 2 || String(sh.getRange(zeile, h.datum + 1).getValue()) !== heute) {
-        const neu = new Array(sh.getLastColumn()).fill(0); neu[h.datum] = heute;
-        sh.appendRow(neu); zeile = sh.getLastRow();
-      }
-      const c = sh.getRange(zeile, h[spalte] + 1);
-      c.setValue((Number(c.getValue()) || 0) + 1);
-    } finally { lock.releaseLock(); }
+    const p = PropertiesService.getScriptProperties();
+    const key = 'z|' + Utilities.formatDate(new Date(), 'Europe/Berlin', 'dd.MM.yyyy') + '|' + spalte;
+    p.setProperty(key, String((Number(p.getProperty(key)) || 0) + 1));
   } catch (err) { console.error(err); }
+}
+
+function statistikSchreiben() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(BLATT_STATISTIK);
+  if (!sh) return;
+  const p = PropertiesService.getScriptProperties(), alle = p.getProperties();
+  const heute = Utilities.formatDate(new Date(), 'Europe/Berlin', 'dd.MM.yyyy');
+  const h = kopf(sh), v = sh.getDataRange().getValues();
+  const zeileVon = {};
+  v.forEach((r, i) => { if (i) zeileVon[String(r[h.datum])] = i + 1; });
+  Object.keys(alle).filter(k => k.indexOf('z|') === 0).sort().forEach(k => {
+    const [, datum, spalte] = k.split('|');
+    if (!(spalte in h)) return;
+    if (!zeileVon[datum]) {
+      const neu = new Array(sh.getLastColumn()).fill(0); neu[h.datum] = datum;
+      sh.appendRow(neu); zeileVon[datum] = sh.getLastRow();
+    }
+    sh.getRange(zeileVon[datum], h[spalte] + 1).setValue(Number(alle[k]) || 0);
+    if (datum !== heute) p.deleteProperty(k);        // vergangene Tage sind fertig gezählt
+  });
 }
 
 /* ======================= Einstellungen aus der Tabelle ======================= */
