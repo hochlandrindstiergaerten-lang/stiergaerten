@@ -521,19 +521,29 @@ function statistikSchreiben() {
   if (!sh) return;
   const p = PropertiesService.getScriptProperties(), alle = p.getProperties();
   const heute = Utilities.formatDate(new Date(), 'Europe/Berlin', 'dd.MM.yyyy');
-  const h = kopf(sh), v = sh.getDataRange().getValues();
-  const zeileVon = {};
-  v.forEach((r, i) => { if (i) zeileVon[String(r[h.datum])] = i + 1; });
-  Object.keys(alle).filter(k => k.indexOf('z|') === 0).sort().forEach(k => {
+  const h = kopf(sh), breite = sh.getLastColumn();
+  sh.getRange('A:A').setNumberFormat('@');            // Datum als Text, sonst wandelt Sheets es in ein Datum um
+  // Eine Zeile pro Tag: doppelte Tage zusammenfassen (Werte sind Tagessummen → jeweils der größte gilt)
+  const v = sh.getDataRange().getValues(), zeileVon = {}, weg = [];
+  v.forEach((r, i) => {
+    if (!i || r[h.datum] === '') return;
+    const d = txt(r[h.datum]);
+    if (zeileVon[d] === undefined) { zeileVon[d] = i; r[h.datum] = d; }
+    else { const z = v[zeileVon[d]]; r.forEach((x, k) => { if (k !== h.datum) z[k] = Math.max(Number(z[k]) || 0, Number(x) || 0); }); weg.push(i + 1); }
+  });
+  // Zählerstände eintragen
+  Object.keys(alle).filter(k => k.indexOf('z|') === 0).forEach(k => {
     const [, datum, spalte] = k.split('|');
     if (!(spalte in h)) return;
-    if (!zeileVon[datum]) {
-      const neu = new Array(sh.getLastColumn()).fill(0); neu[h.datum] = datum;
-      sh.appendRow(neu); zeileVon[datum] = sh.getLastRow();
-    }
-    sh.getRange(zeileVon[datum], h[spalte] + 1).setValue(Number(alle[k]) || 0);
+    if (zeileVon[datum] === undefined) { const neu = new Array(breite).fill(0); neu[h.datum] = datum; v.push(neu); zeileVon[datum] = v.length - 1; }
+    const z = v[zeileVon[datum]]; z[h[spalte]] = Math.max(Number(z[h[spalte]]) || 0, Number(alle[k]) || 0);
     if (datum !== heute) p.deleteProperty(k);        // vergangene Tage sind fertig gezählt
   });
+  // Blatt neu schreiben: Kopf + eine Zeile pro Tag, nach Datum sortiert
+  const tag = d => d.split('.').reverse().join('');
+  const zeilen = Object.keys(zeileVon).sort((a, b) => tag(a) < tag(b) ? -1 : 1).map(d => v[zeileVon[d]].slice(0, breite));
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, breite).clearContent();
+  if (zeilen.length) sh.getRange(2, 1, zeilen.length, breite).setValues(zeilen);
 }
 
 /* ======================= Einstellungen aus der Tabelle ======================= */
@@ -575,7 +585,7 @@ function eur(n) { return n.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?
 function pct(n) { return String(n).replace('.', ',') + ' %'; }
 function kgFmt(n) { return n.toFixed(3).replace('.', ',') + ' kg'; }
 function esc(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-function txt(v) { return v instanceof Date ? Utilities.formatDate(v, 'Europe/Berlin', 'dd.MM.yyyy') : String(v ?? '').trim(); }
+function txt(v) { return Object.prototype.toString.call(v) === '[object Date]' ? Utilities.formatDate(v, 'Europe/Berlin', 'dd.MM.yyyy') : String(v ?? '').trim(); }
 function clean(v, max) { return String(v ?? '').replace(/^[=+\-@]/, "'$&").trim().slice(0, max); }
 function stueckpreis(a) { return a.preis_je.toLowerCase() === 'kg' && a.gewicht_kg ? a.preis * a.gewicht_kg : a.preis; }
 function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
