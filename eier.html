@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Eier bestellen – Hof Stiergärten</title>
+<meta name="description" content="Frische Eier vom Hof Stiergärten in Autenweiler schnell bestellen.">
+<meta name="theme-color" content="#1f3a2b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="logo.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Eier">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="fonts/fonts.css">
+<script src="config.js"></script>
+<script>
+window.ANGEBOTE = (window.STIERGAERTEN && window.STIERGAERTEN.apiUrl)
+  ? fetch(window.STIERGAERTEN.apiUrl).then(r => r.json()).catch(() => null) : Promise.resolve(null);
+</script>
+<style>
+:root{color-scheme:light;--hay:#e9c77b;--pine:#1f3a2b;--apple:#c8332b;--ink:#1b2a21;--soft:#5b6a5f;--line:#e3e6dd;--ok:#3d7a52}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;background:var(--hay);color:var(--ink);font:17px/1.5 "Source Sans 3",system-ui,sans-serif;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+main{max-width:460px;margin:0 auto;padding:20px 16px 32px;display:flex;flex-direction:column;gap:16px}
+header{display:flex;align-items:center;gap:12px}
+header img{width:64px;height:64px;background:#fff;border-radius:50%;padding:3px}
+header h1{font:700 28px/1.1 "Zilla Slab",Georgia,serif;margin:0}
+header p{margin:2px 0 0;font-size:15px;color:#4a3f22}
+.card{background:#fff;border-radius:20px;padding:22px;box-shadow:0 10px 26px rgba(60,40,0,.16)}
+.prod{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.prod h2{font:700 24px "Zilla Slab",Georgia,serif;margin:0}
+.preis{font:700 24px "Zilla Slab",Georgia,serif;white-space:nowrap}
+.sub{color:var(--soft);font-size:15px;margin:2px 0 0}
+.frei{display:inline-block;margin-top:10px;font-size:14px;font-weight:700;color:var(--ok);background:#e6f2e9;border-radius:20px;padding:3px 12px}
+.menge{display:flex;align-items:center;justify-content:center;gap:22px;margin:22px 0 6px}
+.menge button{width:64px;height:64px;border-radius:50%;border:2px solid var(--line);background:#fff;font:700 30px sans-serif;color:var(--ink);cursor:pointer}
+.menge button:disabled{opacity:.3}
+.menge output{font:700 48px "Zilla Slab",Georgia,serif;min-width:60px;text-align:center}
+.einh{text-align:center;color:var(--soft);font-size:15px;margin:0 0 18px}
+.go{width:100%;min-height:60px;border:0;border-radius:14px;background:var(--apple);color:#fff;font:700 20px "Source Sans 3",sans-serif;cursor:pointer}
+.go:disabled{opacity:.55}
+.wer{font-size:15px;color:var(--soft);text-align:center;margin:12px 0 0}
+.wer button{background:none;border:0;color:var(--pine);text-decoration:underline;font:inherit;cursor:pointer;padding:4px}
+label{display:grid;gap:4px;font-weight:600;font-size:15px;margin-top:12px}
+input[type=text],input[type=email]{font:16px "Source Sans 3",sans-serif;padding:12px;border-radius:10px;border:1.5px solid var(--line);min-height:48px}
+.chk{display:flex;gap:10px;align-items:flex-start;font-weight:400;font-size:14px}
+.chk input{margin-top:4px;width:18px;height:18px}
+.msg{border-radius:14px;padding:16px;font-size:16px}
+.msg.ok{background:#e6f2e9}.msg.err{background:#fbe9e7}
+.msg strong{font:700 21px "Zilla Slab",Georgia,serif;display:block;margin-bottom:4px}
+.info{font-size:15px;color:#4a3f22;display:grid;gap:6px}
+.info a{color:var(--pine)}
+.leer{text-align:center}
+.leer h2{font:700 24px "Zilla Slab",Georgia,serif;margin:6px 0}
+.tipp{font-size:14px;color:#4a3f22;text-align:center}
+:focus-visible{outline:3px solid var(--pine);outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="logo.png" alt="Logo Hof Stiergärten">
+    <div><h1>Frische Eier</h1><p>vom Hof Stiergärten</p></div>
+  </header>
+
+  <section class="card" id="karte" aria-live="polite"><p class="sub" style="text-align:center">Lädt …</p></section>
+
+  <div class="info" id="info"></div>
+  <p class="tipp" id="tipp" hidden></p>
+  <p class="tipp"><a href="index.html" style="color:inherit">Zu allen Angeboten</a> · <a href="datenschutz.html" style="color:inherit">Datenschutz</a> · <a href="impressum.html" style="color:inherit">Impressum</a></p>
+</main>
+
+<script>
+{
+const API = (window.STIERGAERTEN && window.STIERGAERTEN.apiUrl) || '';
+const DEMO = [{ id:'E-01', kategorie:'eier', gruppe:'Frische Eier', artikel:'Eier', einheit:'10er-Packung', preis:4.5, preis_je:'Packung', frei:12, gesamt:20, abholung:'' }];
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur = n => Number(n).toLocaleString('de-DE', {style:'currency', currency:'EUR'});
+const num = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isNaN(n) ? 0 : n; };
+const merk = { get(){ try{ return JSON.parse(localStorage.getItem('stg_kunde')||'null'); }catch(e){ return null; } },
+               set(v){ try{ localStorage.setItem('stg_kunde', JSON.stringify(v)); }catch(e){} } };
+
+let ei = null, menge = 1, paypal = '', aendern = false;
+
+function zeige(){
+  const k = merk.get();
+  if(!ei || ei.frei <= 0){
+    $('#karte').innerHTML = `<div class="leer"><h2>Gerade keine Eier</h2><p class="sub">Unsere Hühner legen im Winter kaum – sobald es wieder Eier gibt, kannst du hier bestellen.</p></div>`;
+    return;
+  }
+  menge = Math.min(Math.max(1, menge), ei.frei);
+  const brauchtDaten = !k || aendern;
+  $('#karte').innerHTML = `
+    <div class="prod"><h2>${esc(ei.artikel)}</h2><span class="preis">${eur(ei.preis)}</span></div>
+    <p class="sub">${esc(ei.einheit)}</p>
+    <span class="frei">noch ${ei.frei} ${ei.frei == 1 ? 'Packung' : 'Packungen'} da</span>
+    <div class="menge" role="group" aria-label="Anzahl Packungen">
+      <button type="button" id="minus" aria-label="eine Packung weniger"${menge <= 1 ? ' disabled' : ''}>−</button>
+      <output id="anz">${menge}</output>
+      <button type="button" id="plus" aria-label="eine Packung mehr"${menge >= ei.frei ? ' disabled' : ''}>+</button>
+    </div>
+    <p class="einh">${menge == 1 ? 'Packung' : 'Packungen'} à ${esc(ei.einheit)}</p>
+    <form id="form">
+      ${brauchtDaten ? `
+        <label>Name<input type="text" id="name" required autocomplete="name" value="${esc(k ? k.name : '')}"></label>
+        <label>E-Mail<input type="email" id="mail" required autocomplete="email" value="${esc(k ? k.email : '')}"></label>
+        <label class="chk"><input type="checkbox" id="ok" required${k ? ' checked' : ''}><span>Ich bin einverstanden, dass meine Angaben zur Bearbeitung der Bestellung gespeichert werden. Name und E-Mail merkt sich zusätzlich dieses Gerät für die nächste Bestellung.</span></label>
+        <div style="height:14px"></div>` : ''}
+      <input id="web" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
+      <button class="go" id="go" type="submit">Jetzt bestellen · ${eur(ei.preis * menge)}</button>
+    </form>
+    ${!brauchtDaten ? `<p class="wer">Bestellung für <b>${esc(k.name)}</b> <button type="button" id="aendern">ändern</button></p>` : ''}`;
+  $('#minus').onclick = () => { menge--; zeige(); };
+  $('#plus').onclick = () => { menge++; zeige(); };
+  if($('#aendern')) $('#aendern').onclick = () => { aendern = true; zeige(); };
+  $('#form').onsubmit = bestellen;
+}
+
+async function bestellen(e){
+  e.preventDefault();
+  const alt = merk.get();
+  const name = $('#name') ? $('#name').value.trim() : alt.name;
+  const email = $('#mail') ? $('#mail').value.trim() : alt.email;
+  const btn = $('#go'); btn.disabled = true; btn.textContent = 'Wird gesendet …';
+  let res;
+  if(API){
+    try{ const r = await fetch(API, {method:'POST', body:JSON.stringify({ name, email, telefon:'', nachricht:'', website:$('#web').value,
+      items:[{ id:ei.id, anzahl:menge }] })}); res = await r.json(); }
+    catch(err){ res = { ok:false, error:'Die Verbindung hat nicht geklappt. Bitte versuch es gleich noch einmal.' }; }
+  } else res = { ok:true, nr:'VORSCHAU' };
+  if(!res.ok){
+    $('#karte').insertAdjacentHTML('beforeend', `<div class="msg err" style="margin-top:14px">${esc(res.error || 'Etwas ist schiefgelaufen.')}</div>`);
+    btn.disabled = false; btn.textContent = 'Nochmal versuchen';
+    laden(true); return;
+  }
+  merk.set({ name, email }); aendern = false;
+  $('#karte').innerHTML = `<div class="msg ok"><strong>Danke, ${esc(name.split(' ')[0])}!</strong>
+    ${menge} × ${esc(ei.einheit)} sind für dich reserviert (Nr. ${esc(res.nr)}). Eine Bestätigung ist unterwegs an ${esc(email)}.<br><br>
+    Wir melden uns, sobald deine Eier zum Abholen bereitliegen. Bezahlen kannst du bei Abholung bar oder per PayPal.</div>
+    <button class="go" style="margin-top:14px;background:var(--pine)" id="nochmal">Weitere Eier bestellen</button>`;
+  $('#nochmal').onclick = () => { menge = 1; laden(true); };
+}
+
+async function laden(erneut){
+  let j = null;
+  if(API){ try{ j = erneut ? await fetch(API).then(r => r.json()) : await window.ANGEBOTE; }catch(e){} }
+  const items = j && j.ok ? j.items : (API ? null : DEMO);
+  if(!items){ $('#karte').innerHTML = '<p class="sub" style="text-align:center">Gerade nicht erreichbar. Bitte versuch es gleich noch einmal.</p>'; return; }
+  paypal = (j && j.info && j.info.paypal) || '';
+  ei = items.filter(x => x.kategorie === 'eier').map(x => ({ ...x, preis:num(x.preis), frei:num(x.frei) })).find(x => x.frei > 0)
+       || items.find(x => x.kategorie === 'eier') || null;
+  if(ei) ei = { ...ei, preis:num(ei.preis), frei:num(ei.frei) };
+  $('#info').innerHTML = `<div><b>Abholung:</b> am Hof in Autenweiler${ei && ei.abholung ? ' · ' + esc(ei.abholung) : ''}</div>
+    <div><b>Bezahlung:</b> bar${paypal ? ` oder per <a href="${esc(paypal)}" rel="noopener">PayPal</a>` : ' oder per PayPal'} bei Abholung</div>`;
+  zeige();
+}
+
+// Hinweis zum Installieren als App (nur im Browser, nicht wenn schon installiert)
+const installiert = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+if(!installiert){
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  $('#tipp').hidden = false;
+  $('#tipp').textContent = ios ? 'Tipp: Über „Teilen“ → „Zum Home-Bildschirm“ hast du die Eier-Bestellung als App auf dem Handy.'
+                               : 'Tipp: Über das Browser-Menü → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“ hast du die Eier-Bestellung als App.';
+}
+
+laden(false);
+}
+</script>
+</body>
+</html>

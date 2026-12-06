@@ -1,0 +1,15 @@
+{
+  "name": "Stiergärten Eier",
+  "short_name": "Eier",
+  "description": "Frische Eier vom Hof Stiergärten schnell bestellen",
+  "lang": "de",
+  "start_url": "eier.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#e9c77b",
+  "theme_color": "#1f3a2b",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

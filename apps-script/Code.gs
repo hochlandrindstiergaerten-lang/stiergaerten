@@ -44,6 +44,7 @@ const EINSTELLUNGEN = [
   ['kontoinhaber', '', 'Optional: Kontoinhaber'],
   ['antwort_an', '', 'Antwortadresse für Kundenmails, z. B. info@stiergaerten.de – leer = euer Google-Konto'],
   ['benachrichtigen', '', 'Wer bei neuen Reservierungen eine Mail bekommt (mehrere mit Komma) – leer = euer Google-Konto'],
+  ['paypal', '', 'Optional: PayPal-Link für die Bezahlung, z. B. https://paypal.me/stiergaerten'],
   ['ust_standard', 7.8, 'Umsatzsteuer-Durchschnittssatz § 24 UStG in % (Fleisch u. a.)'],
   ['ust_schnaps', 19, 'Umsatzsteuer in % für Kategorie "schnaps"']
 ];
@@ -422,7 +423,7 @@ function doGet(e) {
   zaehle('seitenaufrufe');
   const cache = CacheService.getScriptCache();
   let out = cache.get('angebote');
-  if (!out) { out = JSON.stringify({ ok: true, items: angebote() }); try { cache.put('angebote', out, 30); } catch (err) {} }
+  if (!out) { ladeEinstellungen(); out = JSON.stringify({ ok: true, items: angebote(), info: { paypal: HOF.paypal || '' } }); try { cache.put('angebote', out, 30); } catch (err) {} }
   return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -507,8 +508,10 @@ function reservierungsMails(nr, name, email, tel, msg, zeilen, summe) {
   if (HOF.antwortAn) opts.replyTo = HOF.antwortAn;
   sendeMail(email, `Deine Reservierung ${nr} – ${HOF.name}`,
     `Hallo ${name},\n\nvielen Dank für deine Reservierung! Folgendes haben wir für dich vorgemerkt:\n\n${liste}\n\n` +
-    `Summe ca. ${eur(summe)} (abgerechnet wird nach tatsächlichem Gewicht, bezahlt bei Abholung).\n\n` +
-    `Sobald alles fertig ist, schicken wir dir die Rechnung und den Abholtermin.\n\nViele Grüße\n${HOF.name}`, opts);
+    (zeilen.some(z => String(z.preis_je).toLowerCase() === 'kg')
+      ? `Summe ca. ${eur(summe)} (abgerechnet wird nach tatsächlichem Gewicht).\n${HOF.zahlung}\n\nSobald alles fertig ist, schicken wir dir die Rechnung und den Abholtermin.`
+      : `Summe: ${eur(summe)}\n${HOF.zahlung}\n\nWir melden uns, sobald deine Bestellung zum Abholen bereitliegt.`) +
+    `\n\nViele Grüße\n${HOF.name}`, opts);
   const an = HOF.benachrichtigen || Session.getEffectiveUser().getEmail();
   if (an) sendeMail(an, `Neue Reservierung ${nr} von ${name}`,
     `${liste}\n\nSumme ca. ${eur(summe)}\n\nName: ${name}\nE-Mail: ${email}\nTelefon: ${tel}\nNachricht: ${msg}`);
@@ -567,6 +570,8 @@ function ladeEinstellungen() {
   HOF.bank = { iban: w.iban || '', bic: w.bic || '', inhaber: w.kontoinhaber || '' };
   HOF.antwortAn = w.antwort_an || '';
   HOF.benachrichtigen = w.benachrichtigen || '';
+  HOF.paypal = w.paypal || '';
+  if (HOF.paypal) HOF.zahlung = 'Bezahlt wird bei Abholung – bar oder per PayPal: ' + HOF.paypal;
   if (w.ust_standard) HOF.ust.standard = zahl(w.ust_standard);
   if (w.ust_schnaps) HOF.ust.schnaps = zahl(w.ust_schnaps);
 }
