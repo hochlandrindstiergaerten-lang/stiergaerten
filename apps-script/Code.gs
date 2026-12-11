@@ -100,7 +100,7 @@ function setup() {
   if ('aktiv' in ha) a.getRange(2, ha.aktiv + 1, Math.max(1, a.getMaxRows() - 1), 1).setDataValidation(SpreadsheetApp.newDataValidation()
     .requireValueInList(['ja', 'nein', 'intern'], true).setAllowInvalid(true).setHelpText('ja = auf der Webseite · nein = ausgeblendet · intern = nur für Bestellungen von Hand').build());
   const pl = blatt(BLATT_PREISLISTE);
-  if (pl.getLastRow() === 0) pl.appendRow(['artikel', 'einheit', 'gewicht_kg', 'preis', 'preis_je']);
+  if (pl.getLastRow() === 0) pl.appendRow(['artikel', 'einheit', 'gewicht_kg', 'preis', 'preis_je', 'kategorie']);
 
   const es = blatt(BLATT_EINSTELLUNGEN);
   if (es.getLastRow() === 0) es.appendRow(['schluessel', 'wert', 'beschreibung']);
@@ -144,7 +144,7 @@ function preislisteEintragen(bereich) {
   if (!pl) return;
   const liste = {};
   werte(BLATT_PREISLISTE).forEach(p => { if (p.artikel) liste[txt(p.artikel).toLowerCase()] = p; });
-  const felder = ['einheit', 'gewicht_kg', 'preis', 'preis_je'].filter(k => k in h);
+  const felder = ['einheit', 'gewicht_kg', 'preis', 'preis_je', 'kategorie'].filter(k => k in h);
   for (let z = Math.max(2, bereich.getRow()); z <= bereich.getLastRow(); z++) {
     const art = txt(sh.getRange(z, spalte).getValue()).toLowerCase(), p = liste[art];
     if (!p) continue;
@@ -209,7 +209,7 @@ const ID_PRAEFIX = { lamm: 'L', rind: 'R', schnaps: 'S', fell: 'F', eier: 'E', w
 function angebotDialog() {
   const liste = SpreadsheetApp.getActive().getSheetByName(BLATT_PREISLISTE) ? werte(BLATT_PREISLISTE).filter(p => p.artikel) : [];
   const gruppen = [...new Set(werte(BLATT_ANGEBOTE).map(a => txt(a.gruppe)).filter(Boolean))];
-  const daten = JSON.stringify({ liste: liste.map(p => ({ artikel: txt(p.artikel), einheit: txt(p.einheit), gewicht_kg: zahl(p.gewicht_kg), preis: zahl(p.preis), preis_je: txt(p.preis_je) || 'kg' })), gruppen })
+  const daten = JSON.stringify({ liste: liste.map(p => ({ artikel: txt(p.artikel), einheit: txt(p.einheit), gewicht_kg: zahl(p.gewicht_kg), preis: zahl(p.preis), preis_je: txt(p.preis_je) || 'kg', kategorie: txt(p.kategorie).toLowerCase() })), gruppen })
     .replace(/</g, '\\u003c');
   const html = `<!DOCTYPE html><html><head><base target="_top"><style>
     body{font-family:Arial,sans-serif;font-size:13px;color:#1b2a21;margin:0;padding:4px 2px}
@@ -237,9 +237,13 @@ function angebotDialog() {
       const D = ${daten};
       document.getElementById('gl').innerHTML = D.gruppen.map(g => '<option value="' + g.replace(/"/g,'&quot;') + '">').join('');
       const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-      document.getElementById('tb').innerHTML = D.liste.map((p, i) => '<tr id="r' + i + '"><td><input type="checkbox" id="c' + i + '" onchange="mark(' + i + ')"></td><td>' + esc(p.artikel) +
+      document.getElementById('tb').innerHTML = D.liste.map((p, i) => '<tr id="r' + i + '" data-kat="' + esc(p.kategorie) + '"><td><input type="checkbox" id="c' + i + '" onchange="mark(' + i + ')"></td><td>' + esc(p.artikel) +
         '</td><td><input type="number" min="0" id="a' + i + '" oninput="auto(' + i + ')"></td><td><input id="e' + i + '" value="' + esc(p.einheit) + '"></td>' +
         '<td><input type="number" step="0.01" id="g' + i + '" value="' + (p.gewicht_kg || '') + '"></td><td><input type="number" step="0.1" id="p' + i + '" value="' + p.preis + '"></td><td>' + esc(p.preis_je) + '</td></tr>').join('');
+      function filtern(){ const k = document.getElementById('kat').value;
+        D.liste.forEach((p, i) => { const sicht = !p.kategorie || p.kategorie === k || k === 'weihnachten';
+          document.getElementById('r' + i).style.display = sicht ? '' : 'none'; if (!sicht) { document.getElementById('c' + i).checked = false; document.getElementById('a' + i).value = ''; mark(i); } }); }
+      document.getElementById('kat').onchange = filtern; filtern();
       function auto(i){ const c = document.getElementById('c' + i); c.checked = Number(document.getElementById('a' + i).value) > 0; mark(i); }
       function mark(i){ document.getElementById('r' + i).className = document.getElementById('c' + i).checked ? 'an' : ''; }
       function speichern(){
@@ -301,13 +305,14 @@ function bestellungDialog() {
   const aus = a => ({ id: a.id, gruppe: a.gruppe, artikel: a.artikel, einheit: a.einheit, preis: a.preis, preis_je: a.preis_je, frei: a.frei, stueck: stueckpreis(a) });
   const alle = angebote(true).filter(a => a.frei > 0);
   const liste = SpreadsheetApp.getActive().getSheetByName(BLATT_PREISLISTE) ? werte(BLATT_PREISLISTE).filter(p => p.artikel).map(p => {
-    const a = { id: 'PL:' + txt(p.artikel), gruppe: 'Preisliste', artikel: txt(p.artikel), einheit: txt(p.einheit), preis: zahl(p.preis),
+    const kat = txt(p.kategorie);
+    const a = { id: 'PL:' + txt(p.artikel), gruppe: kat ? kat.charAt(0).toUpperCase() + kat.slice(1) : 'Preisliste', artikel: txt(p.artikel), einheit: txt(p.einheit), preis: zahl(p.preis),
       preis_je: txt(p.preis_je) || 'kg', gewicht_kg: zahl(p.gewicht_kg), frei: '' };
     return aus(a); }) : [];
   const daten = JSON.stringify([
     { titel: 'Auf der Webseite', items: alle.filter(a => a.aktiv === 'ja' || !/^(nein|no|0|false|intern)$/.test(a.aktiv)).map(aus) },
     { titel: 'Nicht sichtbar / intern', items: alle.filter(a => /^(nein|no|0|false|intern)$/.test(a.aktiv)).map(aus) },
-    { titel: 'Aus der Preisliste (ohne Bestand)', items: liste }
+    { titel: 'Aus der Preisliste (ohne Bestand)', items: liste.sort((x, y) => x.gruppe.localeCompare(y.gruppe)) }
   ].filter(g => g.items.length)).replace(/</g, '\\u003c');
   const html = `<!DOCTYPE html><html><head><base target="_top"><style>
     body{font-family:Arial,sans-serif;font-size:13px;color:#1b2a21;margin:0;padding:4px 2px}
@@ -365,7 +370,7 @@ function bestellungSpeichern(d) {
     const bestand = Object.fromEntries(angebote(true).map(a => [a.id, a]));
     if (SpreadsheetApp.getActive().getSheetByName(BLATT_PREISLISTE)) werte(BLATT_PREISLISTE).filter(p => p.artikel).forEach(p => {
       const id = 'PL:' + txt(p.artikel);
-      bestand[id] = { id, artikel: txt(p.artikel), einheit: txt(p.einheit), gruppe: 'Direktverkauf', preis: zahl(p.preis), preis_je: txt(p.preis_je) || 'kg',
+      bestand[id] = { id, artikel: txt(p.artikel), einheit: txt(p.einheit), gruppe: 'Direktverkauf' + (txt(p.kategorie) ? ' ' + txt(p.kategorie) : ''), preis: zahl(p.preis), preis_je: txt(p.preis_je) || 'kg',
         gewicht_kg: zahl(p.gewicht_kg), frei: Infinity };
     });
     const fehlt = wunsch.filter(w => !bestand[w.id] || bestand[w.id].frei < w.anzahl);
@@ -431,6 +436,8 @@ function berechne(nr) {
   ladeEinstellungen();
   const B = bestellungen();
   const preise = Object.fromEntries(werte(BLATT_ANGEBOTE).map(a => [String(a.id), a]));
+  const plKat = {};
+  if (SpreadsheetApp.getActive().getSheetByName(BLATT_PREISLISTE)) werte(BLATT_PREISLISTE).forEach(p => { if (p.artikel) plKat['PL:' + txt(p.artikel)] = txt(p.kategorie); });
   const pos = B.rows.filter(x => String(x.v.bestellnr) === nr && !istStorniert(x.v));
   if (!pos.length) throw new Error('Bestellung ' + nr + ' nicht gefunden.');
   const fehlend = [];
@@ -441,7 +448,7 @@ function berechne(nr) {
     const anzahl = zahl(v.anzahl), kg = zahl(v.gewicht_tatsaechlich_kg), proKg = je.toLowerCase() === 'kg';
     if (proKg && !kg) fehlend.push(`${v.artikel} (Zeile ${x.r})`);
     const betrag = Math.round((proKg ? kg * preis : anzahl * preis) * 100) / 100;
-    const kat = String(a.kategorie || '').toLowerCase();
+    const kat = String(a.kategorie || plKat[String(v.artikel_id)] || '').toLowerCase();
     // Schnaps erkennt man an der Kategorie oder am Verkauf pro Flasche
     const ust = (kat === 'schnaps' || je.toLowerCase() === 'flasche') ? HOF.ust.schnaps : HOF.ust.standard;
     return { r: x.r, artikel: String(v.artikel), gruppe: String(v.gruppe), anzahl, kg, preis, je, proKg, betrag, ust };
