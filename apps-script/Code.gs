@@ -36,6 +36,7 @@ const BLATT_NEWSLETTER = 'Newsletter';
 const BLATT_EINSTELLUNGEN = 'Einstellungen';
 const BLATT_STATISTIK = 'Statistik';
 const BLATT_PREISLISTE = 'Preisliste';
+const BLATT_ARCHIV = 'Archiv';
 const SPALTEN_STATISTIK = ['datum', 'seitenaufrufe', 'reservierungen', 'newsletter_anmeldungen'];
 // Private Angaben stehen nur im Blatt "Einstellungen" der Tabelle – nie im Code (der liegt öffentlich auf GitHub).
 const EINSTELLUNGEN = [
@@ -156,6 +157,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('Stiergärten')
     .addItem('Neues Angebot anlegen…', 'angebotDialog')
     .addItem('Bestellung eintragen (Telefon, persönlich)…', 'bestellungDialog')
+    .addItem('Abgeschlossene Angebote archivieren…', 'archivieren')
     .addSeparator()
     .addItem('Rechnungsvorschau (markierte Bestellung)', 'vorschauMarkiert')
     .addItem('Rechnung + Abholung senden (markierte Bestellung)…', 'rechnungMarkiert')
@@ -269,6 +271,7 @@ function angebotSpeichern(d) {
     const pruefe = v => { const m = String(v).trim().match(re); if (m) max = Math.max(max, Number(m[1])); };
     sh.getDataRange().getValues().slice(1).forEach(r => pruefe(r[h.id]));
     werte(BLATT_BESTELLUNGEN).forEach(b => pruefe(b.artikel_id));
+    if (SpreadsheetApp.getActive().getSheetByName(BLATT_ARCHIV)) werte(BLATT_ARCHIV).forEach(a => pruefe(a.id));
     const merk = Number(PropertiesService.getScriptProperties().getProperty('id_' + pre) || 0);
     max = Math.max(max, merk);
     const zeilen = (d.zeilen || []).map((z, i) => {
@@ -389,6 +392,38 @@ function bestellungSpeichern(d) {
       `Summe ca. ${eur(summe)}\n${HOF.zahlung}\n\nWir melden uns, sobald alles zum Abholen bereitliegt.\n\nViele Grüße\n${HOF.inhaber}`, opts); } catch (err) { console.error(err); }
   }
   return nr;
+}
+
+/* ======================= Archiv ======================= */
+// Verschiebt Angebote mit aktiv = nein, deren Bestellungen alle abgeholt oder storniert sind, ins Blatt "Archiv"
+function archivieren() {
+  const ui = SpreadsheetApp.getUi();
+  const sh = blatt(BLATT_ANGEBOTE), h = kopf(sh), v = sh.getDataRange().getValues();
+  const best = {};
+  werte(BLATT_BESTELLUNGEN).forEach(b => { const id = String(b.artikel_id); (best[id] = best[id] || []).push(b); });
+  const formel = ['bestellt', 'noch_frei'];
+  const spalten = Object.keys(h).sort((a, b) => h[a] - h[b]).filter(k => !formel.includes(k));
+  const kandidaten = [], offen = [];
+  v.forEach((r, i) => {
+    if (!i || !r[h.id] || String(r[h.aktiv]).trim().toLowerCase() !== 'nein') return;
+    const b = best[String(r[h.id])] || [];
+    const nichtFertig = b.filter(x => !['abgeholt', 'storniert'].includes(String(x.status).toLowerCase()));
+    if (nichtFertig.length) { offen.push(`${r[h.id]} ${r[h.artikel]} (${nichtFertig.length} offen)`); return; }
+    kandidaten.push({ zeile: i + 1, r, verkauft: b.filter(x => String(x.status).toLowerCase() !== 'storniert').reduce((s, x) => s + (Number(x.anzahl) || 0), 0) });
+  });
+  if (!kandidaten.length) return ui.alert('Nichts zu archivieren',
+    'Archiviert werden Angebote mit aktiv = nein, bei denen alle Bestellungen abgeholt oder storniert sind.' + (offen.length ? '\n\nNoch offen:\n• ' + offen.join('\n• ') : ''), ui.ButtonSet.OK);
+  if (ui.alert('Archivieren?', `${kandidaten.length} Angebot(e) ins Blatt „Archiv“ verschieben:\n\n• ` + kandidaten.map(k => `${k.r[h.id]} ${k.r[h.artikel]} – verkauft: ${k.verkauft}`).join('\n• ') +
+      (offen.length ? '\n\nBleiben stehen (Bestellungen noch offen):\n• ' + offen.join('\n• ') : ''), ui.ButtonSet.OK_CANCEL) !== ui.Button.OK) return;
+  const ar = blatt(BLATT_ARCHIV), kopfArchiv = spalten.concat(['verkauft', 'archiviert_am']);
+  if (ar.getLastRow() === 0) { ar.appendRow(kopfArchiv); ar.setFrozenRows(1); ar.getRange(1, 1, 1, kopfArchiv.length).setFontWeight('bold').setBackground('#e9c77b'); }
+  const ha = kopf(ar), heute = new Date();
+  const neu = kandidaten.map(k => { const r = new Array(ar.getLastColumn()).fill('');
+    spalten.forEach(s => { if (s in ha) r[ha[s]] = k.r[h[s]]; }); if ('verkauft' in ha) r[ha.verkauft] = k.verkauft; if ('archiviert_am' in ha) r[ha.archiviert_am] = heute; return r; });
+  ar.getRange(ar.getLastRow() + 1, 1, neu.length, neu[0].length).setValues(neu);
+  kandidaten.map(k => k.zeile).sort((a, b) => b - a).forEach(z => sh.deleteRow(z));
+  try { CacheService.getScriptCache().remove('angebote'); } catch (err) {}
+  ui.alert('Erledigt', `${kandidaten.length} Angebot(e) archiviert.`, ui.ButtonSet.OK);
 }
 
 /* ======================= Rechnung berechnen & senden ======================= */
