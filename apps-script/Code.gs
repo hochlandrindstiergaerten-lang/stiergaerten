@@ -35,6 +35,7 @@ const BLATT_BESTELLUNGEN = 'Bestellungen';
 const BLATT_NEWSLETTER = 'Newsletter';
 const BLATT_EINSTELLUNGEN = 'Einstellungen';
 const BLATT_STATISTIK = 'Statistik';
+const BLATT_PREISLISTE = 'Preisliste';
 const SPALTEN_STATISTIK = ['datum', 'seitenaufrufe', 'reservierungen', 'newsletter_anmeldungen'];
 // Private Angaben stehen nur im Blatt "Einstellungen" der Tabelle – nie im Code (der liegt öffentlich auf GitHub).
 const EINSTELLUNGEN = [
@@ -93,6 +94,9 @@ function setup() {
   st.getRange('A:A').setNumberFormat('@');
   if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'statistikSchreiben'))
     ScriptApp.newTrigger('statistikSchreiben').timeBased().everyHours(1).create();
+
+  const pl = blatt(BLATT_PREISLISTE);
+  if (pl.getLastRow() === 0) pl.appendRow(['artikel', 'einheit', 'gewicht_kg', 'preis', 'preis_je']);
 
   const es = blatt(BLATT_EINSTELLUNGEN);
   if (es.getLastRow() === 0) es.appendRow(['schluessel', 'wert', 'beschreibung']);
@@ -480,9 +484,16 @@ function angebote() {
     if (istStorniert(b)) return;
     reserviert[b.artikel_id] = (reserviert[b.artikel_id] || 0) + Number(b.anzahl || 0);
   });
+  // Preisliste: leere Felder (einheit, gewicht_kg, preis, preis_je) im Blatt Angebote werden von dort übernommen
+  const liste = {};
+  if (SpreadsheetApp.getActive().getSheetByName(BLATT_PREISLISTE))
+    werte(BLATT_PREISLISTE).forEach(p => { if (p.artikel) liste[txt(p.artikel).toLowerCase()] = p; });
+  const leer = v => v === '' || v === null || v === undefined;
   return werte(BLATT_ANGEBOTE)
     .filter(a => a.id && !/^(nein|no|0|false)$/i.test(String(a.aktiv)))
     .map(a => {
+      const p = liste[txt(a.artikel).toLowerCase()];
+      if (p) ['einheit', 'gewicht_kg', 'preis', 'preis_je'].forEach(k => { if (leer(a[k]) && !leer(p[k])) a[k] = p[k]; });
       const gesamt = Number(a.anzahl_gesamt) || 0;
       const frei = Math.max(0, gesamt - (Number(a.manuell_vergeben) || 0) - (reserviert[a.id] || 0));
       return {
