@@ -264,7 +264,13 @@ function angebotSpeichern(d) {
     const sh = blatt(BLATT_ANGEBOTE), h = kopf(sh), breite = sh.getLastColumn();
     const kat = String(d.kategorie || 'lamm').toLowerCase(), pre = ID_PRAEFIX[kat] || kat.charAt(0).toUpperCase();
     let max = 0;
-    sh.getDataRange().getValues().slice(1).forEach(r => { const m = String(r[h.id]).match(new RegExp('^' + pre + '-(\\d+)$')); if (m) max = Math.max(max, Number(m[1])); });
+    // höchste Nummer aus Angeboten UND bisherigen Bestellungen – so wird eine ID nie wiederverwendet
+    const re = new RegExp('^' + pre + '-(\\d+)$');
+    const pruefe = v => { const m = String(v).trim().match(re); if (m) max = Math.max(max, Number(m[1])); };
+    sh.getDataRange().getValues().slice(1).forEach(r => pruefe(r[h.id]));
+    werte(BLATT_BESTELLUNGEN).forEach(b => pruefe(b.artikel_id));
+    const merk = Number(PropertiesService.getScriptProperties().getProperty('id_' + pre) || 0);
+    max = Math.max(max, merk);
     const zeilen = (d.zeilen || []).map((z, i) => {
       const r = new Array(breite).fill('');
       const werteZeile = { id: pre + '-' + String(max + i + 1).padStart(2, '0'), kategorie: kat, gruppe: d.gruppe,
@@ -275,6 +281,7 @@ function angebotSpeichern(d) {
       return r;
     });
     if (!zeilen.length) throw new Error('Keine Stücke ausgewählt.');
+    PropertiesService.getScriptProperties().setProperty('id_' + pre, String(max + zeilen.length));
     // erste wirklich leere Zeile suchen (Spalte id), damit Formelspalten nicht stören
     const ids = sh.getRange(1, h.id + 1, sh.getMaxRows(), 1).getValues();
     let start = ids.length; while (start > 1 && ids[start - 1][0] === '') start--;
