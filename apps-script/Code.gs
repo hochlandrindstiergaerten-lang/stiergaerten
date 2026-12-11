@@ -502,10 +502,11 @@ function sende(r, abholung) {
 }
 
 function naechsteRechnungsnr() {
-  const p = PropertiesService.getScriptProperties(), jahr = new Date().getFullYear();
-  const key = 'rechnung_' + jahr, n = Number(p.getProperty(key) || 0) + 1;
+  // Datum + Zähler pro Tag, z. B. RE-261211-01 – einmalig, verrät aber nicht, wie viele Rechnungen es im Jahr gibt
+  const p = PropertiesService.getScriptProperties(), tag = Utilities.formatDate(new Date(), 'Europe/Berlin', 'yyMMdd');
+  const key = 'rechnung_tag_' + tag, n = Number(p.getProperty(key) || 0) + 1;
   p.setProperty(key, String(n));
-  return `${HOF.rechnungsPraefix}-${jahr}-${String(n).padStart(3, '0')}`;
+  return `${HOF.rechnungsPraefix}-${tag}-${String(n).padStart(2, '0')}`;
 }
 
 function rechnungHtml(r, renr, datum, abholung) {
