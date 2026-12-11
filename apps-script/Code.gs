@@ -130,6 +130,8 @@ function onEdit() {
 /* ======================= Menü in der Tabelle ======================= */
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Stiergärten')
+    .addItem('Neues Angebot anlegen…', 'angebotDialog')
+    .addSeparator()
     .addItem('Rechnungsvorschau (markierte Bestellung)', 'vorschauMarkiert')
     .addItem('Rechnung + Abholung senden (markierte Bestellung)…', 'rechnungMarkiert')
     .addItem('Alle fertig gewogenen Bestellungen abrechnen…', 'rechnungAlle')
@@ -172,6 +174,93 @@ function rechnungAlle() {
   const fehler = [];
   fertig.forEach(r => { try { sende(r, abholung); } catch (e) { fehler.push(`${r.nr}: ${e.message}`); } });
   ui.alert('Fertig', `${fertig.length - fehler.length} Rechnung(en) verschickt.` + (fehler.length ? '\n\nFehler:\n' + fehler.join('\n') : ''), ui.ButtonSet.OK);
+}
+
+/* ======================= Eingabemaske: neues Angebot ======================= */
+const ID_PRAEFIX = { lamm: 'L', rind: 'R', schnaps: 'S', fell: 'F', eier: 'E', weihnachten: 'W' };
+
+function angebotDialog() {
+  const liste = SpreadsheetApp.getActive().getSheetByName(BLATT_PREISLISTE) ? werte(BLATT_PREISLISTE).filter(p => p.artikel) : [];
+  const gruppen = [...new Set(werte(BLATT_ANGEBOTE).map(a => txt(a.gruppe)).filter(Boolean))];
+  const daten = JSON.stringify({ liste: liste.map(p => ({ artikel: txt(p.artikel), einheit: txt(p.einheit), gewicht_kg: zahl(p.gewicht_kg), preis: zahl(p.preis), preis_je: txt(p.preis_je) || 'kg' })), gruppen })
+    .replace(/</g, '\\u003c');
+  const html = `<!DOCTYPE html><html><head><base target="_top"><style>
+    body{font-family:Arial,sans-serif;font-size:13px;color:#1b2a21;margin:0;padding:4px 2px}
+    h3{margin:14px 0 6px;font-size:14px}.kopf{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 12px}
+    label{display:grid;gap:3px;font-weight:bold;font-size:12px}input,select{font:13px Arial;padding:6px;border:1px solid #ccc;border-radius:4px}
+    table{width:100%;border-collapse:collapse}th{text-align:left;font-size:12px;border-bottom:2px solid #1f3a2b;padding:4px}
+    td{padding:3px 4px;border-bottom:1px solid #eee}td input{width:100%;box-sizing:border-box}
+    tr.an{background:#f6efdc}.n{width:70px}.e{width:150px}.p{width:70px}.k{width:20px}
+    .fuss{display:flex;justify-content:space-between;align-items:center;margin-top:12px;position:sticky;bottom:0;background:#fff;padding:8px 0}
+    button{font:bold 14px Arial;padding:10px 18px;border:0;border-radius:6px;background:#c8332b;color:#fff;cursor:pointer}
+    button.sek{background:#eee;color:#333}#msg{font-weight:bold}</style></head><body>
+    <div class="kopf">
+      <label>Kategorie<select id="kat"><option value="lamm">Lamm</option><option value="rind">Rind</option><option value="schnaps">Schnaps</option>
+        <option value="fell">Fell</option><option value="eier">Eier</option><option value="weihnachten">Weihnachtsspecial</option></select></label>
+      <label>Gruppe (Überschrift der Box)<input id="gruppe" list="gl" placeholder="z. B. Weidelämmer Januar"><datalist id="gl"></datalist></label>
+      <label>Beschreibung<input id="info" placeholder="z. B. 3 Lämmer"></label>
+      <label>Abholung<input id="abholung" placeholder="z. B. ca. 20.–22.01."></label>
+      <label>Schlachtung (nur intern)<input id="schlachtung" placeholder="z. B. Januar 2027"></label>
+      <label>Sichtbar auf der Seite<select id="aktiv"><option value="ja">ja, sofort</option><option value="nein">nein, erst vorbereiten</option></select></label>
+    </div>
+    <h3>Stücke – Anzahl eintragen, Packungsgröße und Preis bei Bedarf anpassen</h3>
+    <table><thead><tr><th class="k"></th><th>Artikel</th><th class="n">Anzahl</th><th class="e">Einheit</th><th class="n">Gewicht kg</th><th class="p">Preis €</th><th>je</th></tr></thead><tbody id="tb"></tbody></table>
+    <div class="fuss"><span id="msg"></span><span><button class="sek" onclick="google.script.host.close()">Abbrechen</button> <button id="go" onclick="speichern()">Angebot anlegen</button></span></div>
+    <script>
+      const D = ${daten};
+      document.getElementById('gl').innerHTML = D.gruppen.map(g => '<option value="' + g.replace(/"/g,'&quot;') + '">').join('');
+      const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+      document.getElementById('tb').innerHTML = D.liste.map((p, i) => '<tr id="r' + i + '"><td><input type="checkbox" id="c' + i + '" onchange="mark(' + i + ')"></td><td>' + esc(p.artikel) +
+        '</td><td><input type="number" min="0" id="a' + i + '" oninput="auto(' + i + ')"></td><td><input id="e' + i + '" value="' + esc(p.einheit) + '"></td>' +
+        '<td><input type="number" step="0.01" id="g' + i + '" value="' + (p.gewicht_kg || '') + '"></td><td><input type="number" step="0.1" id="p' + i + '" value="' + p.preis + '"></td><td>' + esc(p.preis_je) + '</td></tr>').join('');
+      function auto(i){ const c = document.getElementById('c' + i); c.checked = Number(document.getElementById('a' + i).value) > 0; mark(i); }
+      function mark(i){ document.getElementById('r' + i).className = document.getElementById('c' + i).checked ? 'an' : ''; }
+      function speichern(){
+        const v = id => document.getElementById(id).value.trim();
+        const zeilen = D.liste.map((p, i) => ({ p, an: document.getElementById('c' + i).checked, anzahl: Number(v('a' + i)) || 0,
+          einheit: v('e' + i), gewicht_kg: v('g' + i), preis: v('p' + i) })).filter(z => z.an && z.anzahl > 0)
+          .map(z => ({ artikel: z.p.artikel, anzahl: z.anzahl,
+            einheit: z.einheit === z.p.einheit ? '' : z.einheit,
+            gewicht_kg: Number(z.gewicht_kg) === Number(z.p.gewicht_kg || 0) ? '' : Number(z.gewicht_kg) || '',
+            preis: Number(z.preis) === Number(z.p.preis) ? '' : Number(z.preis) }));
+        const msg = document.getElementById('msg');
+        if (!v('gruppe')) { msg.textContent = 'Bitte eine Gruppe angeben.'; return; }
+        if (!zeilen.length) { msg.textContent = 'Bitte bei mindestens einem Stück eine Anzahl eintragen.'; return; }
+        document.getElementById('go').disabled = true; msg.textContent = 'Wird gespeichert …';
+        google.script.run.withSuccessHandler(n => { msg.textContent = n + ' Stücke angelegt.'; setTimeout(() => google.script.host.close(), 1200); })
+          .withFailureHandler(e => { msg.textContent = 'Fehler: ' + e.message; document.getElementById('go').disabled = false; })
+          .angebotSpeichern({ kategorie: v('kat'), gruppe: v('gruppe'), gruppe_info: v('info'), abholung: v('abholung'), schlachtung: v('schlachtung'), aktiv: v('aktiv'), zeilen });
+      }
+    </script></body></html>`;
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(920).setHeight(680), 'Neues Angebot anlegen');
+}
+
+function angebotSpeichern(d) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const sh = blatt(BLATT_ANGEBOTE), h = kopf(sh), breite = sh.getLastColumn();
+    const kat = String(d.kategorie || 'lamm').toLowerCase(), pre = ID_PRAEFIX[kat] || kat.charAt(0).toUpperCase();
+    let max = 0;
+    sh.getDataRange().getValues().slice(1).forEach(r => { const m = String(r[h.id]).match(new RegExp('^' + pre + '-(\\d+)$')); if (m) max = Math.max(max, Number(m[1])); });
+    const zeilen = (d.zeilen || []).map((z, i) => {
+      const r = new Array(breite).fill('');
+      const werteZeile = { id: pre + '-' + String(max + i + 1).padStart(2, '0'), kategorie: kat, gruppe: d.gruppe,
+        gruppe_info: i === 0 ? d.gruppe_info : '', abholung: i === 0 ? d.abholung : '', schlachtung: i === 0 ? d.schlachtung : '',
+        artikel: z.artikel, einheit: z.einheit, gewicht_kg: z.gewicht_kg, preis: z.preis, anzahl_gesamt: z.anzahl,
+        manuell_vergeben: 0, aktiv: d.aktiv === 'nein' ? 'nein' : 'ja' };
+      Object.keys(werteZeile).forEach(k => { if (k in h) r[h[k]] = werteZeile[k]; });
+      return r;
+    });
+    if (!zeilen.length) throw new Error('Keine Stücke ausgewählt.');
+    // erste wirklich leere Zeile suchen (Spalte id), damit Formelspalten nicht stören
+    const ids = sh.getRange(1, h.id + 1, sh.getMaxRows(), 1).getValues();
+    let start = ids.length; while (start > 1 && ids[start - 1][0] === '') start--;
+    // nur bis zur letzten befüllten Spalte schreiben – Formelspalten (bestellt, noch_frei) bleiben unberührt
+    const bis = Math.max(...['id','kategorie','gruppe','gruppe_info','schlachtung','abholung','artikel','einheit','gewicht_kg','preis','anzahl_gesamt','manuell_vergeben','aktiv'].filter(k => k in h).map(k => h[k])) + 1;
+    sh.getRange(start + 1, 1, zeilen.length, bis).setValues(zeilen.map(r => r.slice(0, bis)));
+    try { CacheService.getScriptCache().remove('angebote'); } catch (err) {}
+    return zeilen.length;
+  } finally { lock.releaseLock(); }
 }
 
 /* ======================= Rechnung berechnen & senden ======================= */
