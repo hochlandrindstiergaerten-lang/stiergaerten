@@ -95,6 +95,9 @@ function setup() {
   if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'statistikSchreiben'))
     ScriptApp.newTrigger('statistikSchreiben').timeBased().everyHours(1).create();
 
+  const ha = kopf(a);
+  if ('aktiv' in ha) a.getRange(2, ha.aktiv + 1, Math.max(1, a.getMaxRows() - 1), 1).setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInList(['ja', 'nein', 'intern'], true).setAllowInvalid(true).setHelpText('ja = auf der Webseite · nein = ausgeblendet · intern = nur für Bestellungen von Hand').build());
   const pl = blatt(BLATT_PREISLISTE);
   if (pl.getLastRow() === 0) pl.appendRow(['artikel', 'einheit', 'gewicht_kg', 'preis', 'preis_je']);
 
@@ -266,9 +269,17 @@ function angebotSpeichern(d) {
 
 /* ======================= Eingabemaske: Bestellung von Hand ======================= */
 function bestellungDialog() {
-  const items = angebote().filter(a => a.frei > 0);
-  const daten = JSON.stringify(items.map(a => ({ id: a.id, gruppe: a.gruppe, artikel: a.artikel, einheit: a.einheit, preis: a.preis, preis_je: a.preis_je, frei: a.frei,
-    stueck: stueckpreis(a) }))).replace(/</g, '\\u003c');
+  const aus = a => ({ id: a.id, gruppe: a.gruppe, artikel: a.artikel, einheit: a.einheit, preis: a.preis, preis_je: a.preis_je, frei: a.frei, stueck: stueckpreis(a) });
+  const alle = angebote(true).filter(a => a.frei > 0);
+  const liste = SpreadsheetApp.getActive().getSheetByName(BLATT_PREISLISTE) ? werte(BLATT_PREISLISTE).filter(p => p.artikel).map(p => {
+    const a = { id: 'PL:' + txt(p.artikel), gruppe: 'Preisliste', artikel: txt(p.artikel), einheit: txt(p.einheit), preis: zahl(p.preis),
+      preis_je: txt(p.preis_je) || 'kg', gewicht_kg: zahl(p.gewicht_kg), frei: '' };
+    return aus(a); }) : [];
+  const daten = JSON.stringify([
+    { titel: 'Auf der Webseite', items: alle.filter(a => a.aktiv === 'ja' || !/^(nein|no|0|false|intern)$/.test(a.aktiv)).map(aus) },
+    { titel: 'Nicht sichtbar / intern', items: alle.filter(a => /^(nein|no|0|false|intern)$/.test(a.aktiv)).map(aus) },
+    { titel: 'Aus der Preisliste (ohne Bestand)', items: liste }
+  ].filter(g => g.items.length)).replace(/</g, '\\u003c');
   const html = `<!DOCTYPE html><html><head><base target="_top"><style>
     body{font-family:Arial,sans-serif;font-size:13px;color:#1b2a21;margin:0;padding:4px 2px}
     .kopf{display:grid;grid-template-columns:repeat(2,1fr);gap:8px 12px}label{display:grid;gap:3px;font-weight:bold;font-size:12px}
@@ -290,15 +301,18 @@ function bestellungDialog() {
       const D = ${daten};
       const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
       const eur = n => n.toFixed(2).replace('.', ',') + ' €';
-      document.getElementById('tb').innerHTML = D.length ? D.map((a, i) => '<tr id="r' + i + '"><td>' + esc(a.artikel) + '<div class="g">' + esc(a.gruppe) + '</div></td><td>' + esc(a.einheit) +
-        '</td><td class="n">' + eur(a.preis) + ' / ' + esc(a.preis_je) + '</td><td class="n">' + a.frei + '</td><td><input type="number" min="0" max="' + a.frei + '" id="a' + i +
-        '" oninput="sum()"></td><td class="n" id="s' + i + '"></td></tr>').join('') : '<tr><td colspan="6">Gerade ist nichts frei.</td></tr>';
-      function sum(){ let t = 0; D.forEach((a, i) => { const n = Number(document.getElementById('a' + i).value) || 0; t += n * a.stueck;
+      const G = D; const L = []; G.forEach(g => g.items.forEach(a => L.push(a)));
+      let k = 0;
+      document.getElementById('tb').innerHTML = G.length ? G.map(g => '<tr><td colspan="6" style="background:#1f3a2b;color:#fff;font-weight:bold">' + esc(g.titel) + '</td></tr>' +
+        g.items.map(a => { const i = k++; return '<tr id="r' + i + '"><td>' + esc(a.artikel) + '<div class="g">' + esc(a.gruppe) + '</div></td><td>' + esc(a.einheit) +
+        '</td><td class="n">' + eur(a.preis) + ' / ' + esc(a.preis_je) + '</td><td class="n">' + (a.frei === '' ? '–' : a.frei) + '</td><td><input type="number" min="0"' + (a.frei === '' ? '' : ' max="' + a.frei + '"') + ' id="a' + i +
+        '" oninput="sum()"></td><td class="n" id="s' + i + '"></td></tr>'; }).join('')).join('') : '<tr><td colspan="6">Gerade ist nichts frei.</td></tr>';
+      function sum(){ let t = 0; L.forEach((a, i) => { const n = Number(document.getElementById('a' + i).value) || 0; t += n * a.stueck;
         document.getElementById('s' + i).textContent = n ? eur(n * a.stueck) : ''; document.getElementById('r' + i).className = n ? 'an' : ''; });
         document.getElementById('msg').textContent = t ? 'Summe ca. ' + eur(t) : ''; }
       function speichern(){
         const v = id => document.getElementById(id).value.trim(), msg = document.getElementById('msg');
-        const items = D.map((a, i) => ({ id: a.id, anzahl: Number(document.getElementById('a' + i).value) || 0 })).filter(x => x.anzahl > 0);
+        const items = L.map((a, i) => ({ id: a.id, anzahl: Number(document.getElementById('a' + i).value) || 0 })).filter(x => x.anzahl > 0);
         if (!v('name')) { msg.textContent = 'Bitte einen Namen angeben.'; return; }
         if (!items.length) { msg.textContent = 'Bitte mindestens eine Anzahl eintragen.'; return; }
         document.getElementById('go').disabled = true; msg.textContent = 'Wird gespeichert …';
@@ -319,7 +333,12 @@ function bestellungSpeichern(d) {
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   let nr, zeilen, summe = 0;
   try {
-    const bestand = Object.fromEntries(angebote().map(a => [a.id, a]));
+    const bestand = Object.fromEntries(angebote(true).map(a => [a.id, a]));
+    if (SpreadsheetApp.getActive().getSheetByName(BLATT_PREISLISTE)) werte(BLATT_PREISLISTE).filter(p => p.artikel).forEach(p => {
+      const id = 'PL:' + txt(p.artikel);
+      bestand[id] = { id, artikel: txt(p.artikel), einheit: txt(p.einheit), gruppe: 'Direktverkauf', preis: zahl(p.preis), preis_je: txt(p.preis_je) || 'kg',
+        gewicht_kg: zahl(p.gewicht_kg), frei: Infinity };
+    });
     const fehlt = wunsch.filter(w => !bestand[w.id] || bestand[w.id].frei < w.anzahl);
     if (fehlt.length) throw new Error('Nicht mehr in dieser Menge frei: ' + fehlt.map(w => bestand[w.id] ? `${bestand[w.id].artikel} (noch ${bestand[w.id].frei})` : w.id).join(', '));
     nr = 'ST-' + Utilities.formatDate(new Date(), 'Europe/Berlin', 'yyMMdd') + '-H' + Math.random().toString(36).slice(2, 5).toUpperCase();
@@ -362,7 +381,8 @@ function berechne(nr) {
     if (proKg && !kg) fehlend.push(`${v.artikel} (Zeile ${x.r})`);
     const betrag = Math.round((proKg ? kg * preis : anzahl * preis) * 100) / 100;
     const kat = String(a.kategorie || '').toLowerCase();
-    const ust = kat === 'schnaps' ? HOF.ust.schnaps : HOF.ust.standard;
+    // Schnaps erkennt man an der Kategorie oder am Verkauf pro Flasche
+    const ust = (kat === 'schnaps' || je.toLowerCase() === 'flasche') ? HOF.ust.schnaps : HOF.ust.standard;
     return { r: x.r, artikel: String(v.artikel), gruppe: String(v.gruppe), anzahl, kg, preis, je, proKg, betrag, ust };
   });
   const v0 = pos[0].v;
@@ -650,7 +670,7 @@ function doPost(e) {
 }
 
 /* ---------- Angebote + freie Mengen berechnen ---------- */
-function angebote() {
+function angebote(alle) {
   const reserviert = {};
   werte(BLATT_BESTELLUNGEN).forEach(b => {
     if (istStorniert(b)) return;
@@ -662,7 +682,7 @@ function angebote() {
     werte(BLATT_PREISLISTE).forEach(p => { if (p.artikel) liste[txt(p.artikel).toLowerCase()] = p; });
   const leer = v => v === '' || v === null || v === undefined;
   return werte(BLATT_ANGEBOTE)
-    .filter(a => a.id && !/^(nein|no|0|false)$/i.test(String(a.aktiv)))
+    .filter(a => a.id && (alle || !/^(nein|no|0|false|intern)$/i.test(String(a.aktiv).trim())))
     .map(a => {
       const p = liste[txt(a.artikel).toLowerCase()];
       if (p) ['einheit', 'gewicht_kg', 'preis', 'preis_je'].forEach(k => { if (leer(a[k]) && !leer(p[k])) a[k] = p[k]; });
@@ -671,7 +691,7 @@ function angebote() {
       return {
         id: String(a.id), kategorie: String(a.kategorie).toLowerCase(), gruppe: txt(a.gruppe), gruppe_info: txt(a.gruppe_info),
         schlachtung: txt(a.schlachtung), abholung: txt(a.abholung), artikel: txt(a.artikel), einheit: txt(a.einheit),
-        gewicht_kg: zahl(a.gewicht_kg), preis: zahl(a.preis), preis_je: txt(a.preis_je) || 'Stück', bild: txt(a.bild), gesamt: gesamt, frei: frei
+        gewicht_kg: zahl(a.gewicht_kg), preis: zahl(a.preis), preis_je: txt(a.preis_je) || 'Stück', bild: txt(a.bild), aktiv: txt(a.aktiv).toLowerCase() || 'ja', gesamt: gesamt, frei: frei
       };
     });
 }
