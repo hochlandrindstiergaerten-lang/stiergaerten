@@ -55,7 +55,7 @@ const SPALTEN_ANGEBOTE = ['id','kategorie','gruppe','gruppe_info','schlachtung',
   'gewicht_kg','preis','preis_je','anzahl_gesamt','manuell_vergeben','aktiv','newsletter_gesendet','bild'];
 const SPALTEN_BESTELLUNGEN = ['zeitpunkt','bestellnr','artikel_id','artikel','gruppe','anzahl','preis_ca',
   'name','email','telefon','nachricht','status',
-  'einzelpreis','preis_je','gewicht_tatsaechlich_kg','betrag','rechnung_nr','rechnung_am','rabatt_prozent'];
+  'einzelpreis','preis_je','gewicht_tatsaechlich_kg','betrag','rechnung_nr','rechnung_am','rabatt_prozent','anschrift'];
 const STATUS = ['neu', 'bestätigt', 'abholbereit', 'abgeholt', 'storniert'];
 
 /* ======================= 1. EINMALIG: setup ======================= */
@@ -326,6 +326,7 @@ function bestellungDialog() {
     <div class="kopf">
       <label>Name*<input id="name"></label><label>Telefon<input id="tel"></label>
       <label>E-Mail (für Bestätigung und Rechnung)<input id="mail" type="email"></label><label>Notiz<input id="msg2" placeholder="z. B. hat bar angezahlt"></label>
+      <label style="grid-column:1/-1">Anschrift für die Rechnung (optional, z. B. bei Geschäftskunden oder über 250 €)<textarea id="adr" rows="2" placeholder="Straße Nr., PLZ Ort"></textarea></label>
     </div>
     <label class="chk" style="margin-top:8px"><input type="checkbox" id="best" checked> Bestätigungsmail an den Kunden schicken (nur mit E-Mail)</label>
     <h3>Stücke</h3>
@@ -352,7 +353,7 @@ function bestellungDialog() {
         document.getElementById('go').disabled = true; msg.textContent = 'Wird gespeichert …';
         google.script.run.withSuccessHandler(nr => { msg.textContent = 'Eingetragen: ' + nr; setTimeout(() => google.script.host.close(), 1500); })
           .withFailureHandler(e => { msg.textContent = e.message; document.getElementById('go').disabled = false; })
-          .bestellungSpeichern({ name: v('name'), telefon: v('tel'), email: v('mail'), nachricht: v('msg2'), mail: document.getElementById('best').checked, items });
+          .bestellungSpeichern({ name: v('name'), telefon: v('tel'), email: v('mail'), nachricht: v('msg2'), anschrift: v('adr'), mail: document.getElementById('best').checked, items });
       }
     </script></body></html>`;
   SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(860).setHeight(660), 'Bestellung eintragen');
@@ -361,6 +362,7 @@ function bestellungDialog() {
 function bestellungSpeichern(d) {
   ladeEinstellungen();
   const name = clean(d.name, 100), email = clean(d.email, 150), tel = clean(d.telefon, 50), msg = clean(d.nachricht, 1000);
+  const anschrift = String(d.anschrift || '').split(/\r?\n/).map(x => clean(x, 120)).filter(Boolean).slice(0, 4).join('\n');
   if (!name) throw new Error('Bitte einen Namen angeben.');
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Die E-Mail-Adresse sieht nicht gültig aus.');
   const wunsch = (d.items || []).map(i => ({ id: String(i.id), anzahl: Math.floor(Number(i.anzahl)) })).filter(i => i.anzahl > 0);
@@ -382,7 +384,7 @@ function bestellungSpeichern(d) {
       summe += preis;
       return { zeitpunkt: jetzt, bestellnr: nr, artikel_id: a.id, artikel: `${a.artikel} (${a.einheit})`, gruppe: a.gruppe,
         anzahl: w.anzahl, preis_ca: preis, name, email, telefon: tel, nachricht: msg ? msg + ' [von Hand eingetragen]' : '[von Hand eingetragen]',
-        status: 'bestätigt', einzelpreis: a.preis, preis_je: a.preis_je };
+        status: 'bestätigt', einzelpreis: a.preis, preis_je: a.preis_je, anschrift };
     });
     const sh = blatt(BLATT_BESTELLUNGEN), h = kopf(sh), breite = sh.getLastColumn();
     const werteNeu = zeilen.map(z => { const r = new Array(breite).fill(''); for (const k in z) if (k in h) r[h[k]] = z[k]; return r; });
@@ -465,7 +467,8 @@ function berechne(nr) {
   });
   const zwischensumme = zeilen.reduce((s, z) => s + z.betrag, 0), rabattSumme = zeilen.reduce((s, z) => s + z.rabatt, 0);
   return { nr, zeilen, fehlend, saetze, rabatt, rabattSumme, zwischensumme, summe: zeilen.reduce((s, z) => s + z.endbetrag, 0), renr: String(v0.rechnung_nr || ''),
-    kunde: { name: String(v0.name), email: String(v0.email), telefon: String(v0.telefon || '') }, B };
+    kunde: { name: String(v0.name), email: String(v0.email), telefon: String(v0.telefon || ''),
+      anschrift: String((pos.find(x => String(x.v.anschrift || '').trim()) || { v: {} }).v.anschrift || '').trim() }, B };
 }
 
 function sende(r, abholung) {
@@ -521,7 +524,7 @@ function rechnungHtml(r, renr, datum, abholung) {
   </style></head><body>
     <table style="margin:0"><tr><td style="border:0">${logo}</td><td style="border:0;text-align:right;font-size:12px">
       <b>${e(HOF.name)}</b><br>${e(HOF.inhaber)}<br>${HOF.adresse.map(e).join('<br>')}<br>${e(HOF.email)}${HOF.steuernummer ? '<br>Steuernummer: ' + e(HOF.steuernummer) : ''}</td></tr></table>
-    <p style="margin-top:24px">${e(r.kunde.name)}<br><span class="klein">${e(r.kunde.email)}</span></p>
+    <p style="margin-top:24px">${e(r.kunde.name)}${r.kunde.anschrift ? '<br>' + r.kunde.anschrift.split(/\r?\n|,\s*(?=\d{5})/).map(e).join('<br>') : ''}${r.kunde.email && r.kunde.email.includes('@') ? '<br><span class="klein">' + e(r.kunde.email) + '</span>' : ''}</p>
     <h1>Rechnung</h1>
     <p>Rechnungsnummer: <b>${e(renr)}</b> · Rechnungsdatum: ${d} · Bestellung: ${e(r.nr)}<br>Leistungsdatum: ${d}</p>
     <table><tr><th>Artikel</th><th class="n">Anzahl</th><th class="n">Gewicht</th><th class="n">Preis (brutto)</th><th class="n">USt</th><th class="n">Betrag</th></tr>
