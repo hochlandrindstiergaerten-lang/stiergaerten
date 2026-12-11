@@ -131,6 +131,7 @@ function onEdit() {
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Stiergärten')
     .addItem('Neues Angebot anlegen…', 'angebotDialog')
+    .addItem('Bestellung eintragen (Telefon, persönlich)…', 'bestellungDialog')
     .addSeparator()
     .addItem('Rechnungsvorschau (markierte Bestellung)', 'vorschauMarkiert')
     .addItem('Rechnung + Abholung senden (markierte Bestellung)…', 'rechnungMarkiert')
@@ -158,7 +159,7 @@ function rechnungMarkiert() {
   if (r.renr && ui.alert('Schon verschickt', `Für ${nr} wurde bereits Rechnung ${r.renr} verschickt. Nochmal senden (gleiche Nummer)?`, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
   const abholung = frageAbholung(); if (abholung === null) return;
   sende(r, abholung);
-  ui.alert('Verschickt', `Rechnung ${r.renr} und Abholbenachrichtigung gingen an ${r.kunde.email}.\nPDF liegt im Drive-Ordner „${HOF.ordner}“.`, ui.ButtonSet.OK);
+  ui.alert(/@/.test(r.kunde.email) ? 'Verschickt' : 'Rechnung erstellt', (/@/.test(r.kunde.email) ? `Rechnung ${r.renr} und Abholbenachrichtigung gingen an ${r.kunde.email}.` : `Rechnung ${r.renr} wurde erstellt. Ohne E-Mail-Adresse wurde nichts verschickt – bitte ausdrucken oder selbst weitergeben.`) + `\nPDF liegt im Drive-Ordner „${HOF.ordner}“.`, ui.ButtonSet.OK);
 }
 
 function rechnungAlle() {
@@ -263,6 +264,88 @@ function angebotSpeichern(d) {
   } finally { lock.releaseLock(); }
 }
 
+/* ======================= Eingabemaske: Bestellung von Hand ======================= */
+function bestellungDialog() {
+  const items = angebote().filter(a => a.frei > 0);
+  const daten = JSON.stringify(items.map(a => ({ id: a.id, gruppe: a.gruppe, artikel: a.artikel, einheit: a.einheit, preis: a.preis, preis_je: a.preis_je, frei: a.frei,
+    stueck: stueckpreis(a) }))).replace(/</g, '\\u003c');
+  const html = `<!DOCTYPE html><html><head><base target="_top"><style>
+    body{font-family:Arial,sans-serif;font-size:13px;color:#1b2a21;margin:0;padding:4px 2px}
+    .kopf{display:grid;grid-template-columns:repeat(2,1fr);gap:8px 12px}label{display:grid;gap:3px;font-weight:bold;font-size:12px}
+    input,textarea{font:13px Arial;padding:6px;border:1px solid #ccc;border-radius:4px}
+    h3{margin:14px 0 6px;font-size:14px}table{width:100%;border-collapse:collapse}th{text-align:left;font-size:12px;border-bottom:2px solid #1f3a2b;padding:4px}
+    td{padding:4px;border-bottom:1px solid #eee}td.n{text-align:right;white-space:nowrap}td input{width:64px}tr.an{background:#f6efdc}
+    .g{font-size:11px;color:#5b6a5f}.fuss{display:flex;justify-content:space-between;align-items:center;margin-top:12px;position:sticky;bottom:0;background:#fff;padding:8px 0}
+    button{font:bold 14px Arial;padding:10px 18px;border:0;border-radius:6px;background:#c8332b;color:#fff;cursor:pointer}button.sek{background:#eee;color:#333}
+    #msg{font-weight:bold}.chk{display:flex;gap:6px;align-items:center;font-weight:normal}</style></head><body>
+    <div class="kopf">
+      <label>Name*<input id="name"></label><label>Telefon<input id="tel"></label>
+      <label>E-Mail (für Bestätigung und Rechnung)<input id="mail" type="email"></label><label>Notiz<input id="msg2" placeholder="z. B. hat bar angezahlt"></label>
+    </div>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="best" checked> Bestätigungsmail an den Kunden schicken (nur mit E-Mail)</label>
+    <h3>Stücke</h3>
+    <table><thead><tr><th>Artikel</th><th>Packung</th><th>Preis</th><th>frei</th><th>Anzahl</th><th>ca.</th></tr></thead><tbody id="tb"></tbody></table>
+    <div class="fuss"><span id="msg"></span><span><button class="sek" onclick="google.script.host.close()">Abbrechen</button> <button id="go" onclick="speichern()">Bestellung eintragen</button></span></div>
+    <script>
+      const D = ${daten};
+      const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+      const eur = n => n.toFixed(2).replace('.', ',') + ' €';
+      document.getElementById('tb').innerHTML = D.length ? D.map((a, i) => '<tr id="r' + i + '"><td>' + esc(a.artikel) + '<div class="g">' + esc(a.gruppe) + '</div></td><td>' + esc(a.einheit) +
+        '</td><td class="n">' + eur(a.preis) + ' / ' + esc(a.preis_je) + '</td><td class="n">' + a.frei + '</td><td><input type="number" min="0" max="' + a.frei + '" id="a' + i +
+        '" oninput="sum()"></td><td class="n" id="s' + i + '"></td></tr>').join('') : '<tr><td colspan="6">Gerade ist nichts frei.</td></tr>';
+      function sum(){ let t = 0; D.forEach((a, i) => { const n = Number(document.getElementById('a' + i).value) || 0; t += n * a.stueck;
+        document.getElementById('s' + i).textContent = n ? eur(n * a.stueck) : ''; document.getElementById('r' + i).className = n ? 'an' : ''; });
+        document.getElementById('msg').textContent = t ? 'Summe ca. ' + eur(t) : ''; }
+      function speichern(){
+        const v = id => document.getElementById(id).value.trim(), msg = document.getElementById('msg');
+        const items = D.map((a, i) => ({ id: a.id, anzahl: Number(document.getElementById('a' + i).value) || 0 })).filter(x => x.anzahl > 0);
+        if (!v('name')) { msg.textContent = 'Bitte einen Namen angeben.'; return; }
+        if (!items.length) { msg.textContent = 'Bitte mindestens eine Anzahl eintragen.'; return; }
+        document.getElementById('go').disabled = true; msg.textContent = 'Wird gespeichert …';
+        google.script.run.withSuccessHandler(nr => { msg.textContent = 'Eingetragen: ' + nr; setTimeout(() => google.script.host.close(), 1500); })
+          .withFailureHandler(e => { msg.textContent = e.message; document.getElementById('go').disabled = false; })
+          .bestellungSpeichern({ name: v('name'), telefon: v('tel'), email: v('mail'), nachricht: v('msg2'), mail: document.getElementById('best').checked, items });
+      }
+    </script></body></html>`;
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(860).setHeight(660), 'Bestellung eintragen');
+}
+
+function bestellungSpeichern(d) {
+  ladeEinstellungen();
+  const name = clean(d.name, 100), email = clean(d.email, 150), tel = clean(d.telefon, 50), msg = clean(d.nachricht, 1000);
+  if (!name) throw new Error('Bitte einen Namen angeben.');
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Die E-Mail-Adresse sieht nicht gültig aus.');
+  const wunsch = (d.items || []).map(i => ({ id: String(i.id), anzahl: Math.floor(Number(i.anzahl)) })).filter(i => i.anzahl > 0);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  let nr, zeilen, summe = 0;
+  try {
+    const bestand = Object.fromEntries(angebote().map(a => [a.id, a]));
+    const fehlt = wunsch.filter(w => !bestand[w.id] || bestand[w.id].frei < w.anzahl);
+    if (fehlt.length) throw new Error('Nicht mehr in dieser Menge frei: ' + fehlt.map(w => bestand[w.id] ? `${bestand[w.id].artikel} (noch ${bestand[w.id].frei})` : w.id).join(', '));
+    nr = 'ST-' + Utilities.formatDate(new Date(), 'Europe/Berlin', 'yyMMdd') + '-H' + Math.random().toString(36).slice(2, 5).toUpperCase();
+    const jetzt = new Date();
+    zeilen = wunsch.map(w => {
+      const a = bestand[w.id], preis = Math.round(stueckpreis(a) * w.anzahl * 100) / 100;
+      summe += preis;
+      return { zeitpunkt: jetzt, bestellnr: nr, artikel_id: a.id, artikel: `${a.artikel} (${a.einheit})`, gruppe: a.gruppe,
+        anzahl: w.anzahl, preis_ca: preis, name, email, telefon: tel, nachricht: msg ? msg + ' [von Hand eingetragen]' : '[von Hand eingetragen]',
+        status: 'bestätigt', einzelpreis: a.preis, preis_je: a.preis_je };
+    });
+    const sh = blatt(BLATT_BESTELLUNGEN), h = kopf(sh), breite = sh.getLastColumn();
+    const werteNeu = zeilen.map(z => { const r = new Array(breite).fill(''); for (const k in z) if (k in h) r[h[k]] = z[k]; return r; });
+    sh.getRange(sh.getLastRow() + 1, 1, werteNeu.length, breite).setValues(werteNeu);
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
+  try { CacheService.getScriptCache().remove('angebote'); } catch (err) {}
+  if (d.mail && email) {
+    const liste = zeilen.map(z => `• ${z.anzahl} × ${z.artikel} – ${z.gruppe} – ca. ${eur(z.preis_ca)}`).join('\n');
+    const opts = { name: HOF.name }; if (HOF.antwortAn) opts.replyTo = HOF.antwortAn;
+    try { sendeMail(email, `Deine Bestellung ${nr} – ${HOF.name}`, `Hallo ${name},\n\nvielen Dank für deine Bestellung! Folgendes haben wir für dich vorgemerkt:\n\n${liste}\n\n` +
+      `Summe ca. ${eur(summe)}\n${HOF.zahlung}\n\nWir melden uns, sobald alles zum Abholen bereitliegt.\n\nViele Grüße\n${HOF.inhaber}`, opts); } catch (err) { console.error(err); }
+  }
+  return nr;
+}
+
 /* ======================= Rechnung berechnen & senden ======================= */
 function berechne(nr) {
   ladeEinstellungen();
@@ -308,7 +391,7 @@ function sende(r, abholung) {
     ordner().createFile(pdf);
     const opts = { name: HOF.name, htmlBody: mailHtml(r, abholung), attachments: [pdf] };
     if (HOF.antwortAn) opts.replyTo = HOF.antwortAn;
-    sendeMail(r.kunde.email, `Deine Bestellung ist abholbereit – Abholung ${abholung}`, mailText(r, abholung), opts);
+    if (/@/.test(r.kunde.email)) sendeMail(r.kunde.email, `Deine Bestellung ist abholbereit – Abholung ${abholung}`, mailText(r, abholung), opts);
     const sh = r.B.sh, h = r.B.h;
     r.zeilen.forEach(z => {
       sh.getRange(z.r, h.betrag + 1).setValue(z.endbetrag);
