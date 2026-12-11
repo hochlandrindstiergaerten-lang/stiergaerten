@@ -126,8 +126,29 @@ function setup() {
 }
 
 /* ======================= Änderungen in der Tabelle sofort auf der Seite ======================= */
-function onEdit() {
+function onEdit(e) {
   try { CacheService.getScriptCache().remove('angebote'); } catch (err) {}
+  try { if (e && e.range) preislisteEintragen(e.range); } catch (err) { console.error(err); }
+}
+
+// Wird im Blatt Angebote ein Artikel gewählt, werden leere Felder (Einheit, Gewicht, Preis, je) aus der Preisliste eingetragen
+function preislisteEintragen(bereich) {
+  const sh = bereich.getSheet();
+  if (sh.getName() !== BLATT_ANGEBOTE) return;
+  const h = kopf(sh);
+  if (!('artikel' in h)) return;
+  const spalte = h.artikel + 1;
+  if (spalte < bereich.getColumn() || spalte > bereich.getLastColumn()) return;
+  const pl = SpreadsheetApp.getActive().getSheetByName(BLATT_PREISLISTE);
+  if (!pl) return;
+  const liste = {};
+  werte(BLATT_PREISLISTE).forEach(p => { if (p.artikel) liste[txt(p.artikel).toLowerCase()] = p; });
+  const felder = ['einheit', 'gewicht_kg', 'preis', 'preis_je'].filter(k => k in h);
+  for (let z = Math.max(2, bereich.getRow()); z <= bereich.getLastRow(); z++) {
+    const art = txt(sh.getRange(z, spalte).getValue()).toLowerCase(), p = liste[art];
+    if (!p) continue;
+    felder.forEach(k => { const c = sh.getRange(z, h[k] + 1); if (c.getValue() === '' && p[k] !== '' && p[k] !== undefined) c.setValue(p[k]); });
+  }
 }
 
 /* ======================= Menü in der Tabelle ======================= */
@@ -205,7 +226,7 @@ function angebotDialog() {
       <label>Beschreibung<input id="info" placeholder="z. B. 3 Lämmer"></label>
       <label>Abholung<input id="abholung" placeholder="z. B. ca. 20.–22.01."></label>
       <label>Schlachtung (nur intern)<input id="schlachtung" placeholder="z. B. Januar 2027"></label>
-      <label>Sichtbar auf der Seite<select id="aktiv"><option value="ja">ja, sofort</option><option value="nein">nein, erst vorbereiten</option></select></label>
+      <label>Sichtbar auf der Seite<select id="aktiv"><option value="ja">ja, sofort</option><option value="nein">nein, erst vorbereiten</option><option value="intern">intern, nur für Bestellungen von Hand</option></select></label>
     </div>
     <h3>Stücke – Anzahl eintragen, Packungsgröße und Preis bei Bedarf anpassen</h3>
     <table><thead><tr><th class="k"></th><th>Artikel</th><th class="n">Anzahl</th><th class="e">Einheit</th><th class="n">Gewicht kg</th><th class="p">Preis €</th><th>je</th></tr></thead><tbody id="tb"></tbody></table>
@@ -223,10 +244,8 @@ function angebotDialog() {
         const v = id => document.getElementById(id).value.trim();
         const zeilen = D.liste.map((p, i) => ({ p, an: document.getElementById('c' + i).checked, anzahl: Number(v('a' + i)) || 0,
           einheit: v('e' + i), gewicht_kg: v('g' + i), preis: v('p' + i) })).filter(z => z.an && z.anzahl > 0)
-          .map(z => ({ artikel: z.p.artikel, anzahl: z.anzahl,
-            einheit: z.einheit === z.p.einheit ? '' : z.einheit,
-            gewicht_kg: Number(z.gewicht_kg) === Number(z.p.gewicht_kg || 0) ? '' : Number(z.gewicht_kg) || '',
-            preis: Number(z.preis) === Number(z.p.preis) ? '' : Number(z.preis) }));
+          .map(z => ({ artikel: z.p.artikel, anzahl: z.anzahl, einheit: z.einheit,
+            gewicht_kg: Number(z.gewicht_kg) || '', preis: Number(z.preis), preis_je: z.p.preis_je }));
         const msg = document.getElementById('msg');
         if (!v('gruppe')) { msg.textContent = 'Bitte eine Gruppe angeben.'; return; }
         if (!zeilen.length) { msg.textContent = 'Bitte bei mindestens einem Stück eine Anzahl eintragen.'; return; }
@@ -250,8 +269,8 @@ function angebotSpeichern(d) {
       const r = new Array(breite).fill('');
       const werteZeile = { id: pre + '-' + String(max + i + 1).padStart(2, '0'), kategorie: kat, gruppe: d.gruppe,
         gruppe_info: i === 0 ? d.gruppe_info : '', abholung: i === 0 ? d.abholung : '', schlachtung: i === 0 ? d.schlachtung : '',
-        artikel: z.artikel, einheit: z.einheit, gewicht_kg: z.gewicht_kg, preis: z.preis, anzahl_gesamt: z.anzahl,
-        manuell_vergeben: 0, aktiv: d.aktiv === 'nein' ? 'nein' : 'ja' };
+        artikel: z.artikel, einheit: z.einheit, gewicht_kg: z.gewicht_kg, preis: z.preis, preis_je: z.preis_je || 'kg', anzahl_gesamt: z.anzahl,
+        manuell_vergeben: 0, aktiv: ['nein', 'intern'].includes(d.aktiv) ? d.aktiv : 'ja' };
       Object.keys(werteZeile).forEach(k => { if (k in h) r[h[k]] = werteZeile[k]; });
       return r;
     });
@@ -260,7 +279,7 @@ function angebotSpeichern(d) {
     const ids = sh.getRange(1, h.id + 1, sh.getMaxRows(), 1).getValues();
     let start = ids.length; while (start > 1 && ids[start - 1][0] === '') start--;
     // nur bis zur letzten befüllten Spalte schreiben – Formelspalten (bestellt, noch_frei) bleiben unberührt
-    const bis = Math.max(...['id','kategorie','gruppe','gruppe_info','schlachtung','abholung','artikel','einheit','gewicht_kg','preis','anzahl_gesamt','manuell_vergeben','aktiv'].filter(k => k in h).map(k => h[k])) + 1;
+    const bis = Math.max(...['id','kategorie','gruppe','gruppe_info','schlachtung','abholung','artikel','einheit','gewicht_kg','preis','preis_je','anzahl_gesamt','manuell_vergeben','aktiv'].filter(k => k in h).map(k => h[k])) + 1;
     sh.getRange(start + 1, 1, zeilen.length, bis).setValues(zeilen.map(r => r.slice(0, bis)));
     try { CacheService.getScriptCache().remove('angebote'); } catch (err) {}
     return zeilen.length;
