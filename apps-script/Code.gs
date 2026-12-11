@@ -54,8 +54,8 @@ const SPALTEN_NEWSLETTER = ['email','name','status','angemeldet_am','bestaetigt_
 const SPALTEN_ANGEBOTE = ['id','kategorie','gruppe','gruppe_info','schlachtung','abholung','artikel','einheit',
   'gewicht_kg','preis','preis_je','anzahl_gesamt','manuell_vergeben','aktiv','newsletter_gesendet','bild'];
 const SPALTEN_BESTELLUNGEN = ['zeitpunkt','bestellnr','artikel_id','artikel','gruppe','anzahl','preis_ca',
-  'name','email','telefon','nachricht','status',
-  'einzelpreis','preis_je','gewicht_tatsaechlich_kg','betrag','rechnung_nr','rechnung_am','rabatt_prozent','anschrift'];
+  'name','email','anschrift','telefon','nachricht','status',
+  'einzelpreis','preis_je','gewicht_tatsaechlich_kg','betrag','rechnung_nr','rechnung_am','rabatt_prozent'];
 const STATUS = ['neu', 'bestätigt', 'abholbereit', 'abgeholt', 'storniert'];
 
 /* ======================= 1. EINMALIG: setup ======================= */
@@ -81,6 +81,11 @@ function setup() {
   }
   // fehlende Spalten hinten ergänzen (bestehende Daten bleiben unberührt)
   const n = blatt(BLATT_NEWSLETTER);
+  // Spalte "anschrift" direkt hinter "email" einfügen (Formeln, die auf Bestellungen zeigen, verschiebt Google automatisch mit)
+  if (b.getLastRow()) {
+    const kb = b.getRange(1, 1, 1, b.getLastColumn()).getValues()[0].map(x => String(x).trim().toLowerCase());
+    if (!kb.includes('anschrift') && kb.includes('email')) { b.insertColumnAfter(kb.indexOf('email') + 1); b.getRange(1, kb.indexOf('email') + 2).setValue('anschrift'); }
+  }
   [[a, SPALTEN_ANGEBOTE], [b, SPALTEN_BESTELLUNGEN], [n, SPALTEN_NEWSLETTER]].forEach(([sh, spalten]) => {
     const vorhanden = sh.getLastRow() ? sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(x => String(x).trim().toLowerCase()) : [];
     spalten.filter(s => !vorhanden.includes(s)).forEach(s => sh.getRange(1, vorhanden.push(s)).setValue(s));
