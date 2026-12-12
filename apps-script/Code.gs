@@ -46,6 +46,7 @@ const EINSTELLUNGEN = [
   ['kontoinhaber', '', 'Optional: Kontoinhaber'],
   ['antwort_an', '', 'Antwortadresse für Kundenmails, z. B. info@stiergaerten.de – leer = euer Google-Konto'],
   ['benachrichtigen', '', 'Wer bei neuen Reservierungen eine Mail bekommt (mehrere mit Komma) – leer = euer Google-Konto'],
+  ['newsletter_test', '', 'Wer den Test-Newsletter bekommt, z. B. lukas@…, laura@… (mit Komma) – leer = wie "benachrichtigen"'],
   ['paypal', '', 'Optional: PayPal-Link für die Bezahlung, z. B. https://paypal.me/stiergaerten'],
   ['ust_standard', 7.8, 'Umsatzsteuer-Durchschnittssatz § 24 UStG in % (Fleisch u. a.)'],
   ['ust_schnaps', 19, 'Umsatzsteuer in % für Kategorie "schnaps"']
@@ -168,6 +169,7 @@ function onOpen() {
     .addItem('Rechnung + Abholung senden (markierte Bestellung)…', 'rechnungMarkiert')
     .addItem('Alle fertig gewogenen Bestellungen abrechnen…', 'rechnungAlle')
     .addSeparator()
+    .addItem('Newsletter: Test an uns schicken', 'newsletterTest')
     .addItem('Newsletter: neue Angebote verschicken…', 'newsletterSenden')
     .addItem('Statistik jetzt aktualisieren', 'statistikSchreiben')
     .addSeparator()
@@ -626,13 +628,33 @@ function aboStatus(token, status) {
   return true;
 }
 
-function newsletterSenden() {
-  ladeEinstellungen();
-  const ui = SpreadsheetApp.getUi();
+function newsletterNeu() {
   const sh = blatt(BLATT_ANGEBOTE), h = kopf(sh), v = sh.getDataRange().getValues();
   const frei = Object.fromEntries(angebote().map(a => [a.id, a]));
   const neu = [];
   v.forEach((r, i) => { if (i && r[h.id] && !r[h.newsletter_gesendet] && frei[String(r[h.id])] && frei[String(r[h.id])].frei > 0) neu.push({ zeile: i + 1, a: frei[String(r[h.id])] }); });
+  return { sh, h, neu };
+}
+
+// Schickt genau den Newsletter, der beim echten Versand rausgehen würde – nur an euch, ohne etwas als "gesendet" zu markieren
+function newsletterTest() {
+  ladeEinstellungen();
+  const ui = SpreadsheetApp.getUi();
+  const { neu } = newsletterNeu();
+  if (!neu.length) return ui.alert('Nichts Neues', 'Alle aktiven Angebote mit freier Menge waren schon im Newsletter – der Test wäre leer.', ui.ButtonSet.OK);
+  const an = (HOF.newsletterTest || HOF.benachrichtigen || Session.getEffectiveUser().getEmail()).split(/[,;\s]+/).filter(x => x.includes('@'));
+  const gruppen = [...new Set(neu.map(n => n.a.gruppe))];
+  const betreff = `[TEST] Neu zum Vorbestellen: ${gruppen.join(', ')} – ${HOF.name}`;
+  const ab = HOF.webseite + 'newsletter.html?aktion=abmelden&token=TEST';
+  an.forEach(m => sendeMail(m, betreff, newsletterText(neu, { name: 'Test' }, ab),
+    { name: HOF.name, htmlBody: newsletterHtml(neu, { name: 'Test' }, ab), replyTo: HOF.antwortAn || HOF.email }));
+  ui.alert('Test verschickt', `Test-Newsletter (${neu.length} Artikel) ging an:\n${an.join('\n')}\n\nEs wurde nichts als gesendet markiert. Der Abmeldelink im Test funktioniert absichtlich nicht.`, ui.ButtonSet.OK);
+}
+
+function newsletterSenden() {
+  ladeEinstellungen();
+  const ui = SpreadsheetApp.getUi();
+  const { sh, h, neu } = newsletterNeu();
   if (!neu.length) return ui.alert('Nichts Neues', 'Alle aktiven Angebote mit freier Menge waren schon im Newsletter.', ui.ButtonSet.OK);
   const abos = werte(BLATT_NEWSLETTER).filter(x => x.status === 'aktiv' && x.email);
   if (!abos.length) return ui.alert('Keine Abonnenten', 'Es gibt noch keine bestätigten Newsletter-Abonnenten.', ui.ButtonSet.OK);
@@ -850,6 +872,7 @@ function ladeEinstellungen() {
   HOF.bank = { iban: w.iban || '', bic: w.bic || '', inhaber: w.kontoinhaber || '' };
   HOF.antwortAn = w.antwort_an || '';
   HOF.benachrichtigen = w.benachrichtigen || '';
+  HOF.newsletterTest = w.newsletter_test || '';
   HOF.paypal = w.paypal || '';
   if (HOF.paypal) HOF.zahlung = 'Bezahlt wird bei Abholung – bar oder per PayPal: ' + HOF.paypal;
   if (w.ust_standard) HOF.ust.standard = zahl(w.ust_standard);
