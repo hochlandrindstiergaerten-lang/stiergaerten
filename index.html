@@ -280,7 +280,7 @@ $('#mail').textContent = CONFIG.email; $('#mail').href = 'mailto:' + CONFIG.emai
 const unitPrice = x => x.preis_je.toLowerCase()=='kg' && x.kg ? x.preis*x.kg : x.preis;
 
 function uebernehme(raw, stand){
-  items = raw.map(x => ({...x, id:String(x.id), preis:num(x.preis), kg:num(x.gewicht_kg), preis_je:String(x.preis_je||'Stück'), gesamt:num(x.gesamt), frei:num(x.frei)}));
+  items = raw.map(x => ({...x, kategorie:/weihnacht/i.test(x.gruppe||'') ? 'weihnachten' : String(x.kategorie||'').toLowerCase(), id:String(x.id), preis:num(x.preis), kg:num(x.gewicht_kg), preis_je:String(x.preis_je||'Stück'), gesamt:num(x.gesamt), frei:num(x.frei)}));
   for(const id in cart){ const x = items.find(i => i.id==id); cart[id] = x ? Math.min(cart[id], x.frei) : 0; }
   $('#stand').textContent = stand;
   render();

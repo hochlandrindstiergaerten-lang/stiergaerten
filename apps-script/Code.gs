@@ -184,8 +184,7 @@ function berechne(nr) {
     if (proKg && !kg) fehlend.push(`${v.artikel} (Zeile ${x.r})`);
     const betrag = Math.round((proKg ? kg * preis : anzahl * preis) * 100) / 100;
     const kat = String(a.kategorie || '').toLowerCase();
-    // Schnaps erkennt man an der Kategorie oder am Verkauf pro Flasche (z. B. im Weihnachtsspecial)
-    const ust = (kat === 'schnaps' || je.toLowerCase() === 'flasche') ? HOF.ust.schnaps : HOF.ust.standard;
+    const ust = kat === 'schnaps' ? HOF.ust.schnaps : HOF.ust.standard;
     return { r: x.r, artikel: String(v.artikel), gruppe: String(v.gruppe), anzahl, kg, preis, je, proKg, betrag, ust };
   });
   const v0 = pos[0].v;
