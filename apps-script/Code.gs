@@ -56,7 +56,7 @@ const SPALTEN_ANGEBOTE = ['id','kategorie','gruppe','gruppe_info','schlachtung',
   'gewicht_kg','preis','preis_je','anzahl_gesamt','manuell_vergeben','aktiv','newsletter_gesendet','bild'];
 const SPALTEN_BESTELLUNGEN = ['zeitpunkt','bestellnr','artikel_id','artikel','gruppe','anzahl','preis_ca',
   'name','email','anschrift','telefon','nachricht','status',
-  'einzelpreis','preis_je','gewicht_tatsaechlich_kg','betrag','rechnung_nr','rechnung_am','rabatt_prozent'];
+  'einzelpreis','preis_je','gewicht_tatsaechlich_kg','betrag','rechnung_nr','rechnung_am','rabatt_prozent','abholinfo_am'];
 const STATUS = ['neu', 'bestätigt', 'abholbereit', 'abgeholt', 'storniert'];
 
 /* ======================= 1. EINMALIG: setup ======================= */
@@ -165,6 +165,7 @@ function onOpen() {
     .addItem('Bestellung eintragen (Telefon, persönlich)…', 'bestellungDialog')
     .addItem('Abgeschlossene Angebote archivieren…', 'archivieren')
     .addSeparator()
+    .addItem('Abholtermin mitteilen (ohne Rechnung)…', 'abholinfoDialog')
     .addItem('Rechnungsvorschau (markierte Bestellung)', 'vorschauMarkiert')
     .addItem('Rechnung + Abholung senden (markierte Bestellung)…', 'rechnungMarkiert')
     .addItem('Alle fertig gewogenen Bestellungen abrechnen…', 'rechnungAlle')
@@ -208,6 +209,106 @@ function rechnungAlle() {
   const fehler = [];
   fertig.forEach(r => { try { sende(r, abholung); } catch (e) { fehler.push(`${r.nr}: ${e.message}`); } });
   ui.alert('Fertig', `${fertig.length - fehler.length} Rechnung(en) verschickt.` + (fehler.length ? '\n\nFehler:\n' + fehler.join('\n') : ''), ui.ButtonSet.OK);
+}
+
+/* ======================= Abholtermin mitteilen (noch ohne Gewichte/Rechnung) ======================= */
+function abholinfoOffen() {
+  const B = bestellungen();
+  return B.rows.filter(x => x.v.bestellnr && !x.v.rechnung_nr && !istStorniert(x.v) && String(x.v.status || '').toLowerCase() !== 'abgeholt');
+}
+
+function abholinfoDialog() {
+  const offen = abholinfoOffen(), g = {};
+  offen.forEach(x => {
+    const k = txt(x.v.gruppe) || '(ohne Gruppe)';
+    g[k] = g[k] || { gruppe: k, nrs: {}, schon: {} };
+    g[k].nrs[x.v.bestellnr] = 1;
+    if (x.v.abholinfo_am) g[k].schon[x.v.bestellnr] = 1;
+  });
+  const liste = Object.values(g).map(x => ({ gruppe: x.gruppe, n: Object.keys(x.nrs).length, schon: Object.keys(x.schon).length }));
+  if (!liste.length) return SpreadsheetApp.getUi().alert('Keine offenen Bestellungen', 'Es gibt keine Bestellungen ohne Rechnung, die noch abgeholt werden müssen.', SpreadsheetApp.getUi().ButtonSet.OK);
+  const daten = JSON.stringify(liste).replace(/</g, '\\u003c');
+  const html = `<!DOCTYPE html><html><head><base target="_top"><style>
+    body{font-family:Arial,sans-serif;font-size:13px;color:#1b2a21;margin:0;padding:4px 2px}
+    label{display:block;margin:4px 0}.feld{display:grid;gap:3px;font-weight:bold;font-size:12px;margin-top:12px}
+    input[type=text],textarea{font:13px Arial;padding:6px;border:1px solid #ccc;border-radius:4px;width:100%;box-sizing:border-box}
+    .klein{color:#5b6a5f;font-size:12px;font-weight:normal}
+    .fuss{display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:14px}
+    button{font:bold 14px Arial;padding:10px 18px;border:0;border-radius:6px;background:#c8332b;color:#fff;cursor:pointer}
+    button.sek{background:#eee;color:#333}#msg{font-weight:bold;margin-right:auto}</style></head><body>
+    <b>Für welche Angebote?</b> <span class="klein">(alle offenen Bestellungen ohne Rechnung)</span>
+    <div id="gr"></div>
+    <div class="feld">Abholtermin<input type="text" id="termin" placeholder="z. B. Samstag, 19.12., 10–12 Uhr"></div>
+    <div class="feld">Zusätzlicher Hinweis (optional)<textarea id="zusatz" rows="2" placeholder="z. B. Bitte eine Kühltasche mitbringen."></textarea></div>
+    <div class="fuss"><span id="msg"></span><button class="sek" id="test">Erst an uns testen</button><button id="los">An Kunden senden</button></div>
+    <script>
+      const L = ${daten}, $ = id => document.getElementById(id);
+      $('gr').innerHTML = L.map((x, i) => '<label><input type="checkbox" value="' + i + '"> ' + x.gruppe.replace(/[&<>]/g, '') +
+        ' <span class="klein">– ' + x.n + ' Bestellung(en)' + (x.schon ? ', davon ' + x.schon + ' schon informiert' : '') + '</span></label>').join('');
+      function los(test) {
+        const gruppen = [...document.querySelectorAll('#gr input:checked')].map(c => L[c.value].gruppe);
+        const termin = $('termin').value.trim();
+        if (!gruppen.length) return $('msg').textContent = 'Bitte mindestens ein Angebot ankreuzen.';
+        if (!termin) return $('msg').textContent = 'Bitte den Abholtermin eintragen.';
+        if (!test && !confirm('Mail jetzt an die Kunden schicken?')) return;
+        $('msg').textContent = 'Wird gesendet…'; $('los').disabled = $('test').disabled = true;
+        google.script.run.withSuccessHandler(t => { $('msg').textContent = t; $('los').disabled = $('test').disabled = false; })
+          .withFailureHandler(e => { $('msg').textContent = 'Fehler: ' + e.message; $('los').disabled = $('test').disabled = false; })
+          .abholinfoSenden({ gruppen, termin, zusatz: $('zusatz').value, test });
+      }
+      $('los').onclick = () => los(false); $('test').onclick = () => los(true);
+    </script></body></html>`;
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(520).setHeight(440), 'Abholtermin mitteilen');
+}
+
+function abholinfoSenden(d) {
+  ladeEinstellungen();
+  const gruppen = (d.gruppen || []).map(String), termin = clean(d.termin, 200), zusatz = clean(d.zusatz, 600);
+  if (!gruppen.length || !termin) throw new Error('Angebot und Abholtermin angeben.');
+  const B = bestellungen();
+  const best = {};
+  abholinfoOffen().filter(x => gruppen.includes(txt(x.v.gruppe) || '(ohne Gruppe)')).forEach(x => {
+    const nr = String(x.v.bestellnr);
+    (best[nr] = best[nr] || { nr, name: txt(x.v.name), email: txt(x.v.email), zeilen: [] }).zeilen.push(x);
+  });
+  const liste = Object.values(best);
+  const opts = { name: HOF.name };
+  if (HOF.antwortAn) opts.replyTo = HOF.antwortAn;
+  if (d.test) {
+    const an = (HOF.newsletterTest || HOF.benachrichtigen || Session.getEffectiveUser().getEmail()).split(/[,;\s]+/).filter(x => x.includes('@'));
+    const b = liste[0];
+    an.forEach(m => sendeMail(m, '[TEST] ' + abholinfoBetreff(termin), abholinfoText(b, termin, zusatz), Object.assign({ htmlBody: abholinfoHtml(b, termin, zusatz) }, opts)));
+    return `Test (Beispiel: ${b.nr}, ${b.name}) ging an ${an.join(', ')}. ${liste.length} Kunden würden eine Mail bekommen.`;
+  }
+  const heute = new Date(); let n = 0; const ohne = [];
+  liste.forEach(b => {
+    if (/@/.test(b.email)) { sendeMail(b.email, abholinfoBetreff(termin), abholinfoText(b, termin, zusatz), Object.assign({ htmlBody: abholinfoHtml(b, termin, zusatz) }, opts)); n++; }
+    else ohne.push(`${b.nr} ${b.name}`);
+    b.zeilen.forEach(z => B.sh.getRange(z.r, B.h.abholinfo_am + 1).setValue(heute));
+  });
+  SpreadsheetApp.flush();
+  return `${n} Mail(s) verschickt.` + (ohne.length ? ` Ohne E-Mail (bitte anrufen): ${ohne.join(', ')}` : '');
+}
+
+function abholinfoBetreff(termin) { return `Abholung deiner Bestellung: ${termin} – ${HOF.name}`; }
+function abholinfoZeile(z) { return `${zahl(z.v.anzahl) || 1} × ${txt(z.v.artikel)}${z.v.preis_ca ? ' – ca. ' + eur(zahl(z.v.preis_ca)) : ''}`; }
+
+function abholinfoText(b, termin, zusatz) {
+  return `Hallo ${b.name},\n\ndeine Bestellung ${b.nr} kann abgeholt werden:\n\n${termin}\n${HOF.abholort}\n\n` +
+    b.zeilen.map(z => '• ' + abholinfoZeile(z)).join('\n') +
+    `\n\nDie Preise sind noch ungefähr – den genauen Betrag bekommst du, sobald alles gewogen ist.` +
+    (zusatz ? `\n\n${zusatz}` : '') + `\n\nViele Grüße\n${HOF.inhaber}\n${HOF.name}`;
+}
+
+function abholinfoHtml(b, termin, zusatz) {
+  const e = esc;
+  return `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1b2a21;max-width:560px">
+    <p>Hallo ${e(b.name)},</p><p><b>deine Bestellung ${e(b.nr)} kann abgeholt werden:</b></p>
+    <p style="background:#f6efdc;padding:12px;border-radius:6px"><b>${e(termin)}</b><br>${e(HOF.abholort)}</p>
+    <ul style="padding-left:20px">${b.zeilen.map(z => `<li>${e(abholinfoZeile(z))}</li>`).join('')}</ul>
+    <p style="color:#5b6a5f;font-size:13px">Die Preise sind noch ungefähr – den genauen Betrag bekommst du, sobald alles gewogen ist.</p>
+    ${zusatz ? `<p>${e(zusatz).replace(/\n/g, '<br>')}</p>` : ''}
+    <p>Viele Grüße<br>${e(HOF.inhaber)}<br>${e(HOF.name)}</p></div>`;
 }
 
 /* ======================= Eingabemaske: neues Angebot ======================= */
