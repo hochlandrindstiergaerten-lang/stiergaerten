@@ -64,7 +64,9 @@ nav ul a{text-decoration:none;font-weight:600}nav ul a:hover{text-decoration:und
 .cat-weihnachten .card{border-color:rgba(165,29,45,.35)}
 .xdeco{position:absolute;top:-4px;left:0;width:100%;height:70px;pointer-events:none}
 :root[data-theme=dark] .cat-weihnachten>h3{color:#e2525f}.cat>h3{font-size:30px;margin-bottom:16px}.cat>p{margin-top:-8px}.cat>p{margin:0 0 16px;color:var(--soft);max-width:44em}
-.groups{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:20px}
+.groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:20px}
+.items{margin-bottom:-1px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr))}
+.groups:has(>.card:nth-child(2)) .items{grid-template-columns:minmax(0,1fr)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .ch{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:4px 20px;justify-content:space-between;align-items:baseline}
 .ch h4{font:700 24px "Zilla Slab",serif;margin:0}
@@ -72,7 +74,7 @@ nav ul a{text-decoration:none;font-weight:600}nav ul a:hover{text-decoration:und
 .item{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 16px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
 .item:last-child{border-bottom:0}
 .item.sold{opacity:.55}
-.pic{grid-column:1/-1;display:block;border-radius:10px;overflow:hidden;margin-bottom:4px}.pic img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+.pic{grid-column:1/-1;display:block;border-radius:10px;overflow:hidden;margin-bottom:4px}.pic img{display:block;width:100%;aspect-ratio:4/3;max-height:340px;object-fit:cover}
 .nm{font-weight:700}.nm small{display:block;font-weight:400;color:var(--soft);font-size:14px}
 .pr{text-align:right;white-space:nowrap;font-weight:700}.pr small{display:block;font-weight:400;color:var(--soft);font-size:13px}
 .av{grid-column:1/-1;display:flex;align-items:center;gap:10px;font-size:14px;color:var(--soft)}
@@ -342,7 +344,7 @@ function render(){
       const gi = list.filter(x => x.gruppe==g), h = gi.find(x => x.gruppe_info||x.abholung) || gi[0];
       return `<article class="card"><div class="ch"><div><h4>${esc(g)}</h4><span class="note">${esc(h.gruppe_info)}</span></div>
         <div class="when">${h.abholung?`Abholung <b>${esc(h.abholung)}</b>`:''}</div></div>
-        ${gi.map(itemHtml).join('')}</article>`; }).join('')}</div></div>`; }).join('');
+        <div class="items">${gi.map(itemHtml).join('')}</div></article>`; }).join('')}</div></div>`; }).join('');
   $('#list').innerHTML = html || '<div class="empty">Gerade ist hier nichts eingestellt. Schau bald wieder vorbei!</div>';
   updateCart();
 }
