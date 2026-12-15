@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stiergärten Vorbestellung</title>
-<meta name="description" content="Hof Stiergärten in Autenweiler: Rindfleisch vom Hochlandrind, Lammfleisch von unseren Schafen und Brand aus Streuobst vorbestellen.">
+<meta name="description" content="Hof Stiergärten in Autenweiler: Rindfleisch vom Hochlandrind, Lammfleisch von unseren Schafen vorbestellen.">
 <link rel="icon" href="logo.png">
 <link rel="stylesheet" href="fonts/fonts.css">
 <script src="config.js"></script>
@@ -154,7 +154,7 @@ pre{white-space:pre-wrap;font-size:14px;background:var(--bg);padding:12px;border
     <button class="chip" data-f="weihnachten" aria-pressed="false" hidden id="chipXmas">Weihnachten</button>
     <button class="chip" data-f="rind" aria-pressed="false">Rindfleisch</button>
     <button class="chip" data-f="lamm" aria-pressed="false">Lammfleisch</button>
-    <button class="chip" data-f="schnaps" aria-pressed="false">Schnaps</button>
+    <button class="chip" data-f="schnaps" aria-pressed="false" hidden id="chipSchnaps">Schnaps</button>
     <button class="chip" data-f="fell" aria-pressed="false">Felle</button>
   </div>
   <div id="list"><div class="empty">Angebote werden geladen …</div></div>
@@ -163,7 +163,7 @@ pre{white-space:pre-wrap;font-size:14px;background:var(--bg);padding:12px;border
 <section class="band nl" id="newsletter"><div class="wrap">
   <div>
     <h2>Nichts mehr verpassen</h2>
-    <p>Abonniere unseren Newsletter: Sobald wir neues Fleisch oder Schnaps zum Vorbestellen einstellen, bekommst du eine kurze Mail. Nicht öfter.</p>
+    <p>Abonniere unseren Newsletter: Sobald wir neues Fleisch zum Vorbestellen einstellen, bekommst du eine kurze Mail. Nicht öfter.</p>
   </div>
   <form class="nlf" id="nlForm">
     <div class="row2">
@@ -183,7 +183,7 @@ pre{white-space:pre-wrap;font-size:14px;background:var(--bg);padding:12px;border
   <details><summary>Warum steht beim Preis „ca.“?</summary><p>Jedes Stück ist ein bisschen anders. Abgerechnet wird nach dem tatsächlichen Gewicht zum angegebenen Kilopreis.</p></details>
   <details><summary>Ist die Reservierung verbindlich?</summary><p>Direkt nach dem Absenden bekommst du eine Bestätigung per E-Mail. Ab dann legen wir die Stücke für dich zurück – bitte sag uns Bescheid, falls etwas dazwischenkommt.</p></details>
   <details><summary>Wann und wo hole ich ab?</summary><p>Bei uns am Hof in Autenweiler. Den genauen Abholtermin schicken wir dir, sobald das Fleisch fertig ist. Bezahlt wird bei Abholung.</p></details>
-  <details><summary>Schnaps – gibt es etwas zu beachten?</summary><p>Alkohol geben wir nur an Personen ab 18 Jahren ab.</p></details>
+  <details id="faqSchnaps" hidden><summary>Schnaps – gibt es etwas zu beachten?</summary><p>Alkohol geben wir nur an Personen ab 18 Jahren ab.</p></details>
 </div></section>
 </main>
 
@@ -331,6 +331,9 @@ function itemHtml(x){
 
 function render(){
   const xc = $('#chipXmas'); if(xc) xc.hidden = !items.some(x => x.kategorie=='weihnachten');
+  // Schnaps ist vorbereitet, erscheint aber erst, wenn in der Tabelle ein aktives Schnaps-Angebot steht
+  const gibtSchnaps = items.some(x => x.kategorie=='schnaps');
+  ['#chipSchnaps','#faqSchnaps'].forEach(s => { const e = $(s); if(e) e.hidden = !gibtSchnaps; });
   const cats = Object.keys(CAT).filter(c => filter=='alle' || c==filter);
   const html = cats.map(c => {
     const list = items.filter(x => x.kategorie==c); if(!list.length) return '';
