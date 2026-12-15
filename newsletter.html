@@ -38,7 +38,7 @@ footer{font-size:14px;text-align:center;padding:16px}footer a{color:inherit}
   const q = new URLSearchParams(location.search);
   const aktion = q.get('aktion'), token = q.get('token') || '';
   const T = {
-    bestaetigen: ['Danke, du bist dabei!', 'Dein Newsletter-Abo ist bestätigt. Wir melden uns, sobald es wieder Fleisch oder Schnaps zum Vorbestellen gibt.'],
+    bestaetigen: ['Danke, du bist dabei!', 'Dein Newsletter-Abo ist bestätigt. Wir melden uns, sobald es wieder Fleisch zum Vorbestellen gibt.'],
     abmelden: ['Du bist abgemeldet', 'Du bekommst keinen Newsletter mehr von uns. Schade – du kannst dich jederzeit wieder auf unserer Seite anmelden.']
   };
   const fehler = (m) => { document.getElementById('t').textContent = 'Das hat nicht geklappt'; document.getElementById('m').textContent = m; };
