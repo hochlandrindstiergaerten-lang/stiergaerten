@@ -180,7 +180,8 @@ function onOpen() {
 
 function vorschauMarkiert() {
   const nr = markierteNr(); if (!nr) return;
-  const r = berechne(nr);
+  let r = berechne(nr, { renr: markierteRenr() });
+  if (r.fehlend.length && !r.renr) r = berechne(nr, { nurGewogen: true });
   const html = rechnungHtml(r, 'VORSCHAU', new Date(), '(Abholtermin wird beim Senden abgefragt)');
   SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(820).setHeight(900), `Vorschau ${nr}`);
 }
@@ -188,9 +189,14 @@ function vorschauMarkiert() {
 function rechnungMarkiert() {
   const ui = SpreadsheetApp.getUi();
   const nr = markierteNr(); if (!nr) return;
-  const r = berechne(nr);
-  if (r.fehlend.length) return ui.alert('Es fehlen noch Gewichte', 'Bitte zuerst das tatsächliche Gewicht eintragen für:\n\n• ' + r.fehlend.join('\n• '), ui.ButtonSet.OK);
-  if (r.renr && ui.alert('Schon verschickt', `Für ${nr} wurde bereits Rechnung ${r.renr} verschickt. Nochmal senden (gleiche Nummer)?`, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+  let r = berechne(nr, { renr: markierteRenr() });
+  if (r.fehlend.length && !r.renr) {
+    const t = berechne(nr, { nurGewogen: true });
+    if (ui.alert('Teilrechnung?', `Bei ${nr} fehlen noch Gewichte für:\n• ${r.fehlend.join('\n• ')}\n\nJetzt eine Teilrechnung nur für die fertigen Positionen schicken (${eur(t.summe)})?\n` +
+        `Die übrigen bleiben offen und bekommen später eine eigene Rechnung.`, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+    r = t;
+  }
+  if (r.renr && ui.alert('Schon verschickt', `Rechnung ${r.renr} (${nr}) wurde bereits verschickt. Nochmal senden (gleiche Nummer)?`, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
   const abholung = frageAbholung(); if (abholung === null) return;
   sende(r, abholung);
   ui.alert(/@/.test(r.kunde.email) ? 'Verschickt' : 'Rechnung erstellt', (/@/.test(r.kunde.email) ? `Rechnung ${r.renr} und Abholbenachrichtigung gingen an ${r.kunde.email}.` : `Rechnung ${r.renr} wurde erstellt. Ohne E-Mail-Adresse wurde nichts verschickt – bitte ausdrucken oder selbst weitergeben.`) + `\nPDF liegt im Drive-Ordner „${HOF.ordner}“.`, ui.ButtonSet.OK);
@@ -542,14 +548,22 @@ function archivieren() {
 }
 
 /* ======================= Rechnung berechnen & senden ======================= */
-function berechne(nr) {
+// opts.renr: genau diese (schon gestellte) Rechnung neu berechnen · opts.nurGewogen: Teilrechnung nur für fertig gewogene Positionen
+function berechne(nr, opts) {
+  opts = opts || {};
   ladeEinstellungen();
   const B = bestellungen();
   const preise = Object.fromEntries(werte(BLATT_ANGEBOTE).map(a => [String(a.id), a]));
   const plKat = {};
   if (SpreadsheetApp.getActive().getSheetByName(BLATT_PREISLISTE)) werte(BLATT_PREISLISTE).forEach(p => { if (p.artikel) plKat['PL:' + txt(p.artikel)] = txt(p.kategorie); });
-  const pos = B.rows.filter(x => String(x.v.bestellnr) === nr && !istStorniert(x.v));
-  if (!pos.length) throw new Error('Bestellung ' + nr + ' nicht gefunden.');
+  const alle = B.rows.filter(x => String(x.v.bestellnr) === nr && !istStorniert(x.v));
+  if (!alle.length) throw new Error('Bestellung ' + nr + ' nicht gefunden.');
+  const ungewogen = x => String(x.v.preis_je || (preise[String(x.v.artikel_id)] || {}).preis_je || '').toLowerCase() === 'kg' && !zahl(x.v.gewicht_tatsaechlich_kg);
+  let pos = opts.renr ? alle.filter(x => String(x.v.rechnung_nr) === opts.renr) : alle.filter(x => !x.v.rechnung_nr);
+  if (!pos.length) { const letzte = alle.map(x => String(x.v.rechnung_nr)).sort().pop(); pos = alle.filter(x => String(x.v.rechnung_nr) === letzte); }
+  let rest = [];
+  if (opts.nurGewogen && !opts.renr) { rest = pos.filter(ungewogen); pos = pos.filter(x => !ungewogen(x)); }
+  if (!pos.length) throw new Error('Bei Bestellung ' + nr + ' ist noch keine Position fertig gewogen.');
   const fehlend = [];
   const zeilen = pos.map(x => {
     const v = x.v, a = preise[String(v.artikel_id)] || {};
@@ -564,6 +578,7 @@ function berechne(nr) {
     return { r: x.r, artikel: String(v.artikel), gruppe: String(v.gruppe), anzahl, kg, preis, je, proKg, betrag, ust };
   });
   const v0 = pos[0].v;
+  const frueher = [...new Set(alle.map(x => String(x.v.rechnung_nr || '')).filter(n => n && n !== String(v0.rechnung_nr || '')))];
   // Mitarbeiterrabatt: Prozentwert in Spalte "rabatt_prozent" bei einer beliebigen Zeile der Bestellung
   const rabatt = Math.min(100, Math.max(0, ...pos.map(x => zahl(x.v.rabatt_prozent))));
   zeilen.forEach(z => { z.rabatt = Math.round(z.betrag * rabatt) / 100; z.endbetrag = Math.round((z.betrag - z.rabatt) * 100) / 100; });
@@ -574,9 +589,9 @@ function berechne(nr) {
     return { satz, brutto, netto, steuer: Math.round((brutto - netto) * 100) / 100 };
   });
   const zwischensumme = zeilen.reduce((s, z) => s + z.betrag, 0), rabattSumme = zeilen.reduce((s, z) => s + z.rabatt, 0);
-  return { nr, zeilen, fehlend, saetze, rabatt, rabattSumme, zwischensumme, summe: zeilen.reduce((s, z) => s + z.endbetrag, 0), renr: String(v0.rechnung_nr || ''),
+  return { nr, zeilen, fehlend, saetze, teil: rest.length > 0 || frueher.length > 0, rest: rest.map(x => `${zahl(x.v.anzahl) || 1} × ${x.v.artikel}`), frueher, rabatt, rabattSumme, zwischensumme, summe: zeilen.reduce((s, z) => s + z.endbetrag, 0), renr: String(v0.rechnung_nr || ''),
     kunde: { name: String(v0.name), email: String(v0.email), telefon: String(v0.telefon || ''),
-      anschrift: String((pos.find(x => String(x.v.anschrift || '').trim()) || { v: {} }).v.anschrift || '').trim() }, B };
+      anschrift: String((alle.find(x => String(x.v.anschrift || '').trim()) || { v: {} }).v.anschrift || '').trim() }, B };
 }
 
 function sende(r, abholung) {
@@ -590,7 +605,7 @@ function sende(r, abholung) {
     ordner().createFile(pdf);
     const opts = { name: HOF.name, htmlBody: mailHtml(r, abholung), attachments: [pdf] };
     if (HOF.antwortAn) opts.replyTo = HOF.antwortAn;
-    if (/@/.test(r.kunde.email)) sendeMail(r.kunde.email, `Deine Bestellung ist abholbereit – Abholung ${abholung}`, mailText(r, abholung), opts);
+    if (/@/.test(r.kunde.email)) sendeMail(r.kunde.email, `${r.teil ? 'Ein Teil deiner Bestellung' : 'Deine Bestellung'} ist abholbereit – Abholung ${abholung}`, mailText(r, abholung), opts);
     const sh = r.B.sh, h = r.B.h;
     r.zeilen.forEach(z => {
       sh.getRange(z.r, h.betrag + 1).setValue(z.endbetrag);
@@ -598,7 +613,7 @@ function sende(r, abholung) {
       sh.getRange(z.r, h.preis_je + 1).setValue(z.je);
       sh.getRange(z.r, h.rechnung_nr + 1).setValue(r.renr);
       sh.getRange(z.r, h.rechnung_am + 1).setValue(heute);
-      sh.getRange(z.r, h.status + 1).setValue('abholbereit');
+      sh.getRange(z.r, h.status + 1).setValue(String(sh.getRange(z.r, h.status + 1).getValue()) === 'abgeholt' ? 'abgeholt' : 'abholbereit');
     });
     SpreadsheetApp.flush();
   } finally { lock.releaseLock(); }
@@ -634,10 +649,11 @@ function rechnungHtml(r, renr, datum, abholung) {
     <table style="margin:0"><tr><td style="border:0">${logo}</td><td style="border:0;text-align:right;font-size:12px">
       <b>${e(HOF.name)}</b><br>${e(HOF.inhaber)}<br>${HOF.adresse.map(e).join('<br>')}<br>${e(HOF.email)}${HOF.steuernummer ? '<br>Steuernummer: ' + e(HOF.steuernummer) : ''}</td></tr></table>
     <p style="margin-top:24px">${e(r.kunde.name)}${r.kunde.anschrift ? '<br>' + r.kunde.anschrift.split(/\r?\n|,\s*(?=\d{5})/).map(e).join('<br>') : ''}${r.kunde.email && r.kunde.email.includes('@') ? '<br><span class="klein">' + e(r.kunde.email) + '</span>' : ''}</p>
-    <h1>Rechnung</h1>
+    <h1>${r.teil ? 'Teilrechnung' : 'Rechnung'}</h1>
     <p>Rechnungsnummer: <b>${e(renr)}</b> · Rechnungsdatum: ${d} · Bestellung: ${e(r.nr)}<br>Leistungsdatum: ${d}</p>
     <table><tr><th>Artikel</th><th class="n">Anzahl</th><th class="n">Gewicht</th><th class="n">Preis (brutto)</th><th class="n">USt</th><th class="n">Betrag</th></tr>
       ${rows}${rabattZeilen}${steuerZeilen}<tr class="sum"><td colspan="5">Gesamtbetrag (brutto)</td><td class="n">${eur(r.summe)}</td></tr></table>
+    ${r.rest && r.rest.length ? `<p class="klein">Noch offen aus dieser Bestellung (folgt mit eigener Rechnung): ${r.rest.map(e).join(', ')}</p>` : ''}
     <p class="klein">${e(HOF.steuerhinweis)}</p>
     <div class="box"><b>Abholung:</b> ${e(abholung)}<br>${e(HOF.abholort)}<br><br>${e(HOF.zahlung)}</div>
     ${bank}
@@ -646,21 +662,22 @@ function rechnungHtml(r, renr, datum, abholung) {
 }
 
 function mailText(r, abholung) {
-  return `Hallo ${r.kunde.name},\n\ndeine Bestellung ${r.nr} ist fertig und kann abgeholt werden!\n\n` +
+  return `Hallo ${r.kunde.name},\n\n${r.teil ? `ein Teil deiner Bestellung ${r.nr} ist fertig:` : `deine Bestellung ${r.nr} ist fertig und kann abgeholt werden!`}\n\n` +
     r.zeilen.map(z => `• ${z.anzahl} × ${z.artikel}${z.proKg ? ` – ${kgFmt(z.kg)}` : ''} – ${eur(z.betrag)}`).join('\n') +
     (r.rabatt ? `\n\nZwischensumme: ${eur(r.zwischensumme)}\nMitarbeiterrabatt ${pct(r.rabatt)}: − ${eur(r.rabattSumme)}` : '') +
-    `\n\nGesamt: ${eur(r.summe)} (inkl. Umsatzsteuer nach § 24 UStG)\n\nAbholung: ${abholung}\n${HOF.abholort}\n\n${HOF.zahlung}\n\nDie Rechnung ${r.renr} hängt als PDF an.\n\nViele Grüße\n${HOF.inhaber}\n${HOF.name}`;
+    `\n\nGesamt: ${eur(r.summe)} (inkl. Umsatzsteuer nach § 24 UStG)\n\nAbholung: ${abholung}\n${HOF.abholort}\n\n${HOF.zahlung}${r.rest && r.rest.length ? `\n\nNoch offen (bekommst du später extra abgerechnet): ${r.rest.join(', ')}` : ''}\n\nDie Rechnung ${r.renr} hängt als PDF an.\n\nViele Grüße\n${HOF.inhaber}\n${HOF.name}`;
 }
 
 function mailHtml(r, abholung) {
   const e = esc;
   return `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1b2a21;max-width:560px">
-    <p>Hallo ${e(r.kunde.name)},</p><p><b>deine Bestellung ${e(r.nr)} ist fertig und kann abgeholt werden!</b></p>
+    <p>Hallo ${e(r.kunde.name)},</p><p><b>${r.teil ? `ein Teil deiner Bestellung ${e(r.nr)} ist fertig:` : `deine Bestellung ${e(r.nr)} ist fertig und kann abgeholt werden!`}</b></p>
     <table style="border-collapse:collapse;width:100%">${r.zeilen.map(z => `<tr><td style="padding:4px 0;border-bottom:1px solid #eee">${z.anzahl} × ${e(z.artikel)}${z.proKg ? ` <span style="color:#5b6a5f">(${kgFmt(z.kg)})</span>` : ''}</td>
       <td style="text-align:right;white-space:nowrap;border-bottom:1px solid #eee">${eur(z.betrag)}</td></tr>`).join('')}
       ${r.rabatt ? `<tr><td style="padding:4px 0;color:#3d7a52">Mitarbeiterrabatt ${pct(r.rabatt)}</td><td style="text-align:right;white-space:nowrap;color:#3d7a52">− ${eur(r.rabattSumme)}</td></tr>` : ''}
       <tr><td style="padding:6px 0"><b>Gesamt</b> <span style="color:#5b6a5f;font-size:13px">inkl. USt.</span></td><td style="text-align:right"><b>${eur(r.summe)}</b></td></tr></table>
     <p style="background:#f6efdc;padding:12px;border-radius:6px"><b>Abholung:</b> ${e(abholung)}<br>${e(HOF.abholort)}<br><br>${e(HOF.zahlung)}</p>
+    ${r.rest && r.rest.length ? `<p style="color:#5b6a5f;font-size:13px">Noch offen (bekommst du später extra abgerechnet): ${r.rest.map(e).join(', ')}</p>` : ''}
     <p>Die Rechnung ${e(r.renr)} hängt als PDF an.</p><p>Viele Grüße<br>${e(HOF.inhaber)}<br>${e(HOF.name)}</p></div>`;
 }
 
@@ -669,6 +686,11 @@ function frageAbholung() {
   const a = ui.prompt('Abholtermin', 'Wann kann abgeholt werden? (z. B. „Samstag, 23.01., 10–12 Uhr“)', ui.ButtonSet.OK_CANCEL);
   if (a.getSelectedButton() !== ui.Button.OK || !a.getResponseText().trim()) return null;
   return a.getResponseText().trim();
+}
+
+function markierteRenr() {
+  const sh = SpreadsheetApp.getActiveSheet(), h = kopf(sh), row = sh.getActiveRange().getRow();
+  return row > 1 && h.rechnung_nr !== undefined ? String(sh.getRange(row, h.rechnung_nr + 1).getValue() || '') : '';
 }
 
 function markierteNr() {
