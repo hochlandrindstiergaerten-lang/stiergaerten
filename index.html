@@ -249,7 +249,7 @@ const CAT = {weihnachten:['Weihnachtsspecial','Unsere Angebote für die Feiertag
   rind:['Rindfleisch','Vom schottischen Hochlandrind. Reifes, dunkles Fleisch mit feiner Marmorierung – im 10-kg-Paket, quer durchs Tier.'],
   lamm:['Lammfleisch',''],
   schnaps:['Schnaps','Gebrannt aus dem Obst unserer Streuobstwiesen.'],
-  fell:['Rinderfelle','Gegerbt und jedes ein Einzelstück. Zum Vergrößern aufs Bild tippen.']};
+  fell: ['Felle','Gegerbt und jedes ein Einzelstück. Zum Vergrößern aufs Bild tippen.']};
 const XMAS_DECO = `<svg class="xdeco" viewBox="0 0 600 70" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
   <path d="M0 18 Q150 52 300 18 T600 18" fill="none" stroke="#1f5b3a" stroke-width="10" stroke-linecap="round"/>
   <path d="M0 18 Q150 52 300 18 T600 18" fill="none" stroke="#2f7a4f" stroke-width="4" stroke-dasharray="2 9" stroke-linecap="round"/>
@@ -282,7 +282,7 @@ $('#mail').textContent = CONFIG.email; $('#mail').href = 'mailto:' + CONFIG.emai
 const unitPrice = x => x.preis_je.toLowerCase()=='kg' && x.kg ? x.preis*x.kg : x.preis;
 
 function uebernehme(raw, stand){
-  items = raw.map(x => ({...x, kategorie:/weihnacht/i.test(x.gruppe||'') ? 'weihnachten' : String(x.kategorie||'').toLowerCase(), id:String(x.id), preis:num(x.preis), kg:num(x.gewicht_kg), preis_je:String(x.preis_je||'Stück'), gesamt:num(x.gesamt), frei:num(x.frei)}));
+  items = raw.map(x => ({...x, art:String(x.kategorie||'').toLowerCase(), kategorie:/weihnacht/i.test(x.gruppe||'') ? 'weihnachten' : String(x.kategorie||'').toLowerCase(), id:String(x.id), preis:num(x.preis), kg:num(x.gewicht_kg), preis_je:String(x.preis_je||'Stück'), gesamt:num(x.gesamt), frei:num(x.frei)}));
   for(const id in cart){ const x = items.find(i => i.id==id); cart[id] = x ? Math.min(cart[id], x.frei) : 0; }
   $('#stand').textContent = stand;
   render();
@@ -338,7 +338,8 @@ function render(){
   ['#chipSchnaps','#faqSchnaps'].forEach(s => { const e = $(s); if(e) e.hidden = !gibtSchnaps; });
   const cats = Object.keys(CAT).filter(c => filter=='alle' || c==filter);
   const html = cats.map(c => {
-    const list = items.filter(x => x.kategorie==c); if(!list.length) return '';
+    // Beim Filter (z. B. "Felle") auch die passenden Stücke aus dem Weihnachtsspecial zeigen
+    const list = items.filter(x => x.kategorie==c || (filter==c && x.art==c)); if(!list.length) return '';
     const groups = [...new Set(list.map(x => x.gruppe))];
     return `<div class="cat cat-${c}">${c=='weihnachten'?XMAS_DECO:''}<h3>${CAT[c][0]}</h3>${CAT[c][1]?`<p>${CAT[c][1]}</p>`:''}<div class="groups">${groups.map(g => {
       const gi = list.filter(x => x.gruppe==g), h = gi.find(x => x.gruppe_info||x.abholung) || gi[0];
